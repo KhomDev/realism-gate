@@ -535,8 +535,9 @@ impl Lower<'_> {
                 self.expr_stmt(&m.expr, pre);
                 let mut tails = Vec::new();
                 for arm in &m.arms {
-                    if let Some((_, guard)) = &arm.guard {
-                        self.expr_stmt(guard, pre);
+                    // syn 3 carries a match guard as `Pat::Guard` on the arm pattern.
+                    if let syn::Pat::Guard(g) = &arm.pat {
+                        self.expr_stmt(&g.guard, pre);
                     }
                     let tail = self.expr(&arm.body, pre);
                     if !is_nothing(&tail) {
