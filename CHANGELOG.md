@@ -19,30 +19,6 @@ may change in any minor release.
 
 ### Fixed
 
-- **RG09 evaluates a constant comparison instead of treating any two
-  constants as a tautology.** `assert_eq!(1, 0)` and `expect(1).toBe(0)` can
-  fail and are no longer reported; `assert_ne!(1, 0)` can never fail and now
-  is. A named constant is evaluated through its single assignment where the
-  value is known, and a local assigned the same expression is compared as
-  that expression.
-- **RG10 records a baseline assigned directly from a measurement call.**
-  `let before = svm.get_balance(..)` and
-  `const before = await provider.connection.getBalance(..)` are reads, not
-  invisible setup. The read log uses the full expression, so a baseline that
-  is a direct call is no longer reported as missing.
-- **RG10, RG04 and RG06 use the exploit model's transaction phase.** A step
-  whose own name says `fund`/`init`/`update config` is setup; a call that is
-  not a transaction no longer becomes the exploit boundary. This fixes the
-  `traderBalanceBefore` and lavarage/arena false positives without changing
-  the binding rules' true positives.
-- **RG04 and RG06 report only fabricated protocol state, not setup fixtures.**
-  RG04 requires an exploit-phase write that a later assertion reads. RG06
-  suppresses a balance whose token owner is a user or victim, and a
-  one-lamport fixture written in setup. A token balance of the protocol's own
-  account is still reported in setup, because the fabricated vault balance is
-  the cheat the rule is for. The P1 labels called the removed setup writes
-  false positives; the old `class3`/`class4` expectations encoded the old
-  behaviour and were updated with that evidence.
 - **The Directory plugin README no longer names the icon file.** The
   Anthropic Directory validator treats an image path in `README.md` as
   "an image or font file that the plugin's code could run" and refuses the
@@ -57,6 +33,36 @@ may change in any minor release.
   and running `realism-gate` and reading its output. `documentationUrl`
   points at `plugin-directory/README.md`. `tests/plugin_directory.rs`
   fails if any file in that tree contains `mcp`.
+
+## [1.5.4] - 2026-11-30
+
+Fixes only. No rule, flag, default, severity or archive layout changed.
+
+### Fixed
+
+- **RG09 evaluates a constant comparison instead of treating any two
+  constants as a tautology.** `assert_eq!(1, 0)` and `expect(1).toBe(0)` can
+  fail and are no longer reported; `assert_ne!(1, 0)` can never fail and now
+  is. A named constant is evaluated through its single assignment where the
+  value is known, and a local assigned the same expression is compared as
+  that expression.
+- **RG10 records a baseline assigned directly from a measurement call.**
+  `let before = svm.get_balance(..)` and
+  `const before = await provider.connection.getBalance(..)` are reads, not
+  invisible setup. The read log uses the full expression, so a baseline that
+  is a direct call is no longer reported as missing.
+- **RG10, RG04 and RG06 use the exploit model's transaction phase.** A step
+  whose own name says `fund`/`init`/`update config` is setup; a call that is
+  not a transaction no longer becomes the exploit boundary. This removes the
+  direct-baseline and setup-write false positives without changing the binding
+  rules' true positives.
+- **RG04 and RG06 report only fabricated protocol state, not setup fixtures.**
+  RG04 requires an exploit-phase write that a later assertion reads. RG06
+  suppresses a balance whose token owner is a user or victim, and a
+  one-lamport fixture written in setup. A token balance of the protocol's own
+  account is still reported in setup, because the fabricated vault balance is
+  the cheat the rule is for. The setup-write expectations in `class3`,
+  `class4` and the inline-allow fixture were updated to the narrowed meaning.
 
 ## [1.5.3] - 2026-11-27
 
@@ -1195,7 +1201,8 @@ First release.
 - A pinned public-corpus benchmark (`scripts/bench-corpus.sh`,
   `bench/defihacklabs.json`, `docs/benchmark.md`), re-measured in CI.
 
-[Unreleased]: https://github.com/KhomDev/realism-gate/compare/v1.5.3...HEAD
+[Unreleased]: https://github.com/KhomDev/realism-gate/compare/v1.5.4...HEAD
+[1.5.4]: https://github.com/KhomDev/realism-gate/compare/v1.5.3...v1.5.4
 [1.5.3]: https://github.com/KhomDev/realism-gate/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/KhomDev/realism-gate/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/KhomDev/realism-gate/compare/v1.5.0...v1.5.1
