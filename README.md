@@ -1,5 +1,7 @@
 # realism-gate
 
+[![KhomDev/realism-gate MCP server](https://glama.ai/mcp/servers/KhomDev/realism-gate/badges/score.svg)](https://glama.ai/mcp/servers/KhomDev/realism-gate)
+
 **A writing and PoC-structure filter for Foundry, Solana and Move tests, plus an optional two-sided forge check. 1.0 also asks the other half of the question: does the proof prove what the report claims? It is not a validity oracle.**
 ![realism-gate demo](docs/assets/realism-gate-demo.gif)
 
