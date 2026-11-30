@@ -405,6 +405,26 @@ fn ts_rg03_payer_is_deployer() {
     );
 }
 
+/// The binding spec treats a grant signed by a role holder as a harness
+/// grant, even when the grant happens in the exploit. L19 labelled this class
+/// false-positive ("the exploit is the admin action"); the project's F1
+/// binding tests require the flag. The disagreement is an adjudication
+/// question, recorded here rather than coded away: RG01 stays, and the plan
+/// drops it from the default profile until a second reader decides.
+#[test]
+fn rg01_still_fires_on_an_exploit_grant_per_the_binding_spec() {
+    for path in [
+        "tests/fixtures/regression/RG01_exploit_grant.rs",
+        "tests/fixtures/regression/RG01_exploit_grant.ts",
+    ] {
+        let rules: Vec<String> = run(&[path], None).into_iter().map(|(r, ..)| r).collect();
+        assert!(
+            rules.iter().any(|r| r == "RG01"),
+            "{path}: RG01 missing in {rules:?}"
+        );
+    }
+}
+
 #[test]
 fn ts_rg04_account_write() {
     expect(

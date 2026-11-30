@@ -284,3 +284,45 @@ proptest! {
         prop_assert!(sarif_violations(&log).is_empty(), "sarif: {:?}", sarif_violations(&log));
     }
 }
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(CASES))]
+
+    /// RG09 is a truth-table rule: for any two integer constants, exactly
+    /// one of `assert_eq!(a, b)` and `assert_ne!(a, b)` always passes. The
+    /// old "both sides are constants" shortcut flagged both; the evaluator
+    /// must flag exactly one.
+    #[test]
+    fn rg09_flags_exactly_one_of_eq_and_ne(a in -1000i64..=1000, b in -1000i64..=1000) {
+        let src = format!(
+            "use litesvm::LiteSVM;\n\
+             use solana_sdk::signature::{{Keypair, Signer}};\n\
+             #[test]\n\
+             fn test_constant_pair() {{\n\
+                 let mut svm = LiteSVM::new();\n\
+                 let attacker = Keypair::new();\n\
+                 svm.airdrop(&attacker.pubkey(), 10_000_000_000).unwrap();\n\
+                 assert_eq!({a}, {b});\n\
+                 assert_ne!({a}, {b});\n\
+             }}\n"
+        );
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("poc.rs");
+        std::fs::write(&path, &src).unwrap();
+        let args = vec![
+            "check".to_string(),
+            path.to_string_lossy().into_owned(),
+            "--no-declaration".into(),
+            "--format".into(),
+            "json".into(),
+        ];
+        let report: Value = serde_json::from_str(&run(&args)).unwrap();
+        let rg09 = report["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|f| f["rule"] == "RG09")
+            .count();
+        prop_assert_eq!(rg09, 1, "a={} b={}: {:?}", a, b, report);
+    }
+}

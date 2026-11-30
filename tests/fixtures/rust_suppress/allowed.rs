@@ -22,10 +22,11 @@ fn test_drain() {
     let attacker = Keypair::new();
     svm.airdrop(&attacker.pubkey(), 10_000_000_000).unwrap();
     let (vault_state, _bump) = Pubkey::find_program_address(&[b"state"], &vault::ID);
-    // realism-gate: allow(RG04)
-    svm.set_account(vault_state, Account { lamports: 1, data: vec![1; 64], owner: vault::ID, ..Default::default() }).unwrap();
 
     let before = svm.get_balance(&attacker.pubkey()).unwrap();
     send(&mut svm, drain_ix(&attacker.pubkey()), &[&attacker]);
+    // realism-gate: allow(RG04)
+    svm.set_account(vault_state, Account { lamports: 1, data: vec![1; 64], owner: vault::ID, ..Default::default() }).unwrap();
+    assert_eq!(svm.get_account(&vault_state).unwrap().lamports, 1);
     assert!(svm.get_balance(&attacker.pubkey()).unwrap() > before);
 }

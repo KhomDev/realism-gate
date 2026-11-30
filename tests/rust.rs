@@ -157,7 +157,7 @@ fn allow_comments_work_in_rust_and_need_a_reason() {
     );
     let rg04 = r.findings.iter().find(|f| f.rule == "RG04").unwrap();
     assert!(rg04.is_active());
-    assert_eq!(rg04.ignored_suppression, Some(25));
+    assert_eq!(rg04.ignored_suppression, Some(28));
     assert_eq!(
         (r.summary.suppressed, r.summary.suppressions_ignored),
         (1, 1)

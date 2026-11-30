@@ -5,7 +5,6 @@
 //! Every fixture here is synthetic: a few lines written for this file, never
 //! third-party PoC text.
 
-use realism_gate::Severity;
 use realism_gate::engine::{Options, Report, analyze};
 use realism_gate::project::Project;
 
@@ -165,36 +164,36 @@ fn class3_a_zeroed_account_the_program_initialises_is_a_fixture() {
 }
 
 #[test]
-fn class3_the_same_write_without_the_init_is_still_flagged() {
+fn class3_a_fixture_write_in_setup_is_not_a_fabricated_exploit_effect() {
+    // P1 (2026-11-25) labelled this class false-positive: the program-owned
+    // account is a fixture the test builds before the exploit, and the
+    // claimed effect (if any) is written by the program. RG04/RG06 claim an
+    // exploit-phase fabrication, so a setup write is not that finding.
     let rules = rs_rules(
         "test_write_a_vault_with_no_init",
         "    let vault = Pubkey::new_unique();\n    svm.set_account(vault, Account { lamports: 1_000_000, data: vec![], owner: vault_program::ID, executable: false, rent_epoch: 0 }).unwrap();\n    send(&mut svm, &withdraw_ix(&attacker.pubkey()), &[&attacker]);\n    assert!(svm.get_account(&vault).is_ok());",
     );
-    assert!(
-        rules.contains(&"RG06") || rules.contains(&"RG04"),
-        "{rules:?}"
-    );
+    assert!(!rules.contains(&"RG04"), "{rules:?}");
+    assert!(!rules.contains(&"RG06"), "{rules:?}");
 }
 
 // ------------------------------- class 4: the victim's precondition fabricated
 
 #[test]
-fn class4_a_precondition_written_in_setup_is_a_note() {
+fn class4_a_precondition_written_in_setup_is_not_an_exploit_effect() {
+    // P1 (2026-11-25) labelled the setup precondition false-positive: the
+    // drained balance never went through the program's accounting, but the
+    // PoC's claimed effect goes through the program's own call. The rule now
+    // reports only an exploit-phase write of state an assertion reads.
     let r = rs_report(
         "test_drain_a_funded_vault",
         "    let vault = Pubkey::find_program_address(&[b\"vault\"], &program_id).0;\n    svm.set_account(vault, Account { lamports: 1, data: vec![1u8; 32], owner: vault_program::ID, executable: false, rent_epoch: 0 }).unwrap();\n    send(&mut svm, &withdraw_ix(&attacker.pubkey()), &[&attacker]);\n    assert!(svm.get_account(&vault).is_ok());",
     );
-    let f = r
-        .active()
-        .find(|f| f.rule == "RG04" || f.rule == "RG06")
-        .expect("a state write finding");
-    assert_eq!(f.severity, Severity::Note);
     assert!(
-        f.message.contains("Precondition fabricated"),
-        "{}",
-        f.message
+        !r.active().any(|f| f.rule == "RG04" || f.rule == "RG06"),
+        "{:?}",
+        r.active().map(|f| (f.rule, f.line)).collect::<Vec<_>>()
     );
-    assert!(f.message.contains("never passed through"), "{}", f.message);
 }
 
 #[test]
