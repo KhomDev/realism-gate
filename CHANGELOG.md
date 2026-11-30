@@ -36,7 +36,7 @@ may change in any minor release.
 
 ## [1.5.4] - 2026-11-30
 
-Fixes only. No rule, flag, default, severity or archive layout changed.
+Fixes only. No new rule, flag, default, severity or archive layout.
 
 ### Fixed
 
