@@ -20,33 +20,21 @@ use rg_model::exploit::{self, AuthoritySource, Phase, StepKind};
 use rg_program::ProgramModel;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Words in an instruction that say it builds the world.
-const SETUP_TX_WORDS: &[&str] = &[
-    "init",
-    "initialize",
-    "initialise",
-    "create",
-    "setup",
-    "configure",
-    "deploy",
-    "bootstrap",
-    "prepare",
-    "fund",
-    "mint",
-];
-
-/// One transaction in the trace.
-struct Tx<'p> {
+/// One transaction in the trace: its op and the keys that sign it. Only
+/// RG01's grant-timing question needs it (who signs the first transaction at
+/// or after a grant); every phase question goes to the model.
+struct Tx {
     op: usize,
     signers: Vec<String>,
-    instructions: Vec<&'p Expr>,
 }
 
 /// Everything a rule can look at for one test.
 pub struct Ctx<'p, 'a> {
     pub trace: &'a Trace<'p>,
     pub env: &'a Env<'p>,
-    /// The exploit model: actors, steps, mutations, assertions and phases.
+    /// The exploit model: actors, steps, mutations, assertions and phases. It
+    /// is the one phase source: a rule asks [`exploit::TestModel::phase_at`] /
+    /// [`exploit::TestModel::op_is_exploit`], never its own boundary.
     pub model: exploit::TestModel,
     /// The test is a negative/control test: it shows the attack failing, or
     /// its title says so. The identity and state rules do not fire on it;
@@ -54,47 +42,9 @@ pub struct Ctx<'p, 'a> {
     pub control: bool,
     /// The harness event of each op, where it has one.
     events: Vec<Option<Event<'p>>>,
-    txs: Vec<Tx<'p>>,
-    /// The first op of the exploit. Everything before it builds the world.
-    exploit_start: Option<usize>,
-}
-
-/// Words of every function, method and type an instruction expression
-/// names. A local standing for the whole instruction is followed to its
-/// value (`ix` assigned from `init_pool_ix(..)`), and so are the instructions
-/// a transaction is built from (`new Transaction().add(ix)`); names inside
-/// the instruction's arguments are not, so `&admin` does not bring in the
-/// `setup()` that returned `admin`.
-fn instruction_words(env: &Env<'_>, e: &Expr, out: &mut BTreeSet<String>, follow: bool) {
-    match &e.kind {
-        ExprKind::Call { callee, args, .. } => {
-            let name = match &callee.kind {
-                ExprKind::Ident(p) | ExprKind::Type(p) => p.rsplit("::").next().unwrap_or(p),
-                ExprKind::Member(_, m) => m.as_str(),
-                _ => "",
-            };
-            out.extend(words(name));
-            if name == "add" {
-                for c in callee.children() {
-                    instruction_words(env, c, out, false);
-                }
-                for a in args {
-                    instruction_words(env, a, out, true);
-                }
-                return;
-            }
-        }
-        ExprKind::Ident(name) if follow => {
-            for v in env.assigns.get(name).into_iter().flatten() {
-                instruction_words(env, v, out, false);
-            }
-        }
-        ExprKind::Unary(_, inner) if follow => return instruction_words(env, inner, out, true),
-        _ => {}
-    }
-    for c in e.children() {
-        instruction_words(env, c, out, false);
-    }
+    /// The trace transactions' signers, in order. Only RG01's grant-timing
+    /// question needs them; every phase question goes to the model.
+    txs: Vec<Tx>,
 }
 
 impl<'p, 'a> Ctx<'p, 'a> {
@@ -114,7 +64,7 @@ impl<'p, 'a> Ctx<'p, 'a> {
             .collect();
         // Each built transaction, and each send whose transaction was not
         // built where the trace can see it.
-        let mut txs: Vec<Tx<'p>> = Vec::new();
+        let mut txs: Vec<Tx> = Vec::new();
         let mut built_since_send = false;
         for (i, ev) in events.iter().enumerate() {
             match ev {
@@ -122,7 +72,7 @@ impl<'p, 'a> Ctx<'p, 'a> {
                     signers,
                     implicit,
                     payer: _,
-                    instructions,
+                    instructions: _,
                     accounts,
                 }) => {
                     let op = &trace.ops[i];
@@ -147,7 +97,6 @@ impl<'p, 'a> Ctx<'p, 'a> {
                     txs.push(Tx {
                         op: i,
                         signers: keys,
-                        instructions: instructions.iter().flat_map(|e| op.exprs(e)).collect(),
                     });
                     built_since_send = true;
                 }
@@ -156,7 +105,6 @@ impl<'p, 'a> Ctx<'p, 'a> {
                         txs.push(Tx {
                             op: i,
                             signers: Vec::new(),
-                            instructions: Vec::new(),
                         });
                     }
                     built_since_send = false;
@@ -174,7 +122,6 @@ impl<'p, 'a> Ctx<'p, 'a> {
                     txs.push(Tx {
                         op: i,
                         signers: Vec::new(),
-                        instructions: vec![c.expr],
                     });
                 }
             }
@@ -191,83 +138,37 @@ impl<'p, 'a> Ctx<'p, 'a> {
             program,
             declared: &declared_model,
         });
-        let mut ctx = Ctx {
+        Ctx {
             trace,
             env,
             model,
             control: false,
             events,
             txs,
-            exploit_start: None,
-        };
-        ctx.exploit_start = ctx.find_exploit_start();
-        ctx
+        }
     }
 
     fn op(&self, i: usize) -> &Op<'p> {
         &self.trace.ops[i]
     }
 
-    /// Whether op `i` is part of the exploit rather than its setup. Without
-    /// any transaction to anchor it, everything outside a setup helper is.
-    fn is_exploit(&self, i: usize) -> bool {
-        match self.exploit_start {
-            Some(start) => i >= start,
-            None => !self.trace.ops[i].in_setup_helper,
-        }
-    }
-
-    /// Whether a step's own name says it builds the world. The phase model
-    /// can miss an Anchor builder method whose words are not in the seed
-    /// expression; the resolved entry point is the last word.
-    fn step_says_setup(&self, step: &exploit::Step) -> bool {
-        let text = format!(
-            "{} {}",
-            step.entry_point.as_deref().unwrap_or_default(),
-            step.instruction_text
-        );
-        let ws = words(&text);
-        ws.iter().any(|w| SETUP_TX_WORDS.contains(&w.as_str()))
-            || (ws.iter().any(|w| w == "update")
-                && ws
-                    .iter()
-                    .any(|w| matches!(w.as_str(), "config" | "max" | "operator")))
-    }
-
-    /// The first op of the exploit according to the exploit model's phase
-    /// (data dependency where it can decide, position otherwise).
+    /// Whether op `i` is in the exploit. The model answers, once, for the
+    /// whole crate: a step carries its own phase (with the setup-word
+    /// fallback already applied), and a non-step op inherits the phase of the
+    /// step that encloses it. `Phase::Check` (after the measured window) is
+    /// not the exploit.
     ///
-    /// `is_exploit` is the older, transaction-position boundary. It cannot
-    /// tell a pre-attack state read that is a *precondition* from the exploit
-    /// itself, which is how a legitimate baseline got reported as missing
-    /// (solana-poc-v3 L04). The model can. A step whose own name says
-    /// `fund`/`init`/`pause` is setup even when the model's position rule
-    /// called it the exploit start.
-    fn first_exploit_step(&self) -> Option<usize> {
-        self.model
-            .steps
-            .iter()
-            .filter(|step| {
-                step.kind == StepKind::Transaction
-                    && step.phase == Phase::Exploit
-                    && !self.step_says_setup(step)
-            })
-            .map(|step| step.op)
-            .min()
-    }
-
-    /// Whether op `i` is part of the exploit. A step uses its own phase; any
-    /// other op (a write, an assertion) is compared with the first exploit
-    /// step. Falls back to the transaction boundary when the model has no
-    /// exploit step at all.
-    fn op_in_exploit(&self, i: usize) -> bool {
-        if let Some(step) = self.model.steps.iter().find(|step| step.op == i) {
-            return step.phase == Phase::Exploit && !self.step_says_setup(step);
+    /// The one shim: when the model has no exploit step at all (a TypeScript
+    /// assertion-only test whose every step is module-level provider setup),
+    /// there is no step to inherit from, so the boundary is the trace's own:
+    /// everything outside a setup helper is the test. This is private to the
+    /// rule crate and reproduces the boundary the rules used before the model,
+    /// for exactly the tests the model cannot place.
+    fn is_exploit(&self, i: usize) -> bool {
+        if self.model.steps.iter().any(|s| s.phase == Phase::Exploit) {
+            return self.model.op_is_exploit(i);
         }
-        match self.first_exploit_step() {
-            Some(start) => i >= start,
-            None => self.is_exploit(i),
-        }
+        !self.trace.ops[i].in_setup_helper
     }
 
     fn phase_text(&self, i: usize) -> &'static str {
@@ -276,37 +177,6 @@ impl<'p, 'a> Ctx<'p, 'a> {
         } else {
             "while setting up"
         }
-    }
-
-    /// Where the exploit begins: the first transaction that does not build
-    /// the world. A transaction builds the world when it is sent from a setup
-    /// helper, or when nobody who reads as the attacker signs it and its
-    /// instructions say `init`, `create`, `setup` or the like. When every
-    /// transaction builds the world, the exploit begins at the attacker's
-    /// first one.
-    fn find_exploit_start(&self) -> Option<usize> {
-        let attacker_signs = |tx: &Tx<'_>| tx.signers.iter().any(|s| self.env.is_attacker(s));
-        let builds_world = |tx: &Tx<'_>| {
-            self.trace.ops[tx.op].in_setup_helper || (!attacker_signs(tx) && self.says_setup(tx))
-        };
-        self.txs
-            .iter()
-            .find(|t| !builds_world(t))
-            .or_else(|| self.txs.iter().find(|t| attacker_signs(t)))
-            .map(|t| t.op)
-    }
-
-    /// Whether a transaction is sent from a setup helper or its instructions
-    /// say `init`, `create`, `setup` or the like, whoever signs it.
-    fn says_setup(&self, tx: &Tx<'_>) -> bool {
-        if self.trace.ops[tx.op].in_setup_helper {
-            return true;
-        }
-        let mut ws = BTreeSet::new();
-        for ix in &tx.instructions {
-            instruction_words(self.env, ix, &mut ws, true);
-        }
-        ws.iter().any(|w| SETUP_TX_WORDS.contains(&w.as_str()))
     }
 }
 
@@ -522,10 +392,7 @@ fn privileged_signer(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     }
     let env = ctx.env;
     for step in ctx.model.steps.iter().filter(|step| {
-        step.kind == StepKind::Transaction
-            && step.phase == Phase::Exploit
-            && !step.library
-            && !ctx.step_says_setup(step)
+        step.kind == StepKind::Transaction && step.phase == Phase::Exploit && !step.library
     }) {
         if !step.required_authority.iter().any(|a| a.is_gate()) {
             // No program model, grant or gate says this instruction needs an
@@ -579,10 +446,7 @@ fn deployer_is_attacker(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
         .model
         .steps
         .iter()
-        .filter(|step| {
-            (step.phase != Phase::Exploit || ctx.step_says_setup(step))
-                && step.kind == StepKind::Transaction
-        })
+        .filter(|step| step.phase != Phase::Exploit && step.kind == StepKind::Transaction)
         .flat_map(|step| &step.signers)
         .collect();
     if builders.is_empty() {
@@ -1002,7 +866,7 @@ fn account_writes(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
         // write when it is the protocol's own balance, because a fabricated
         // vault balance is the cheat even before the exploit transaction; a
         // user or victim balance is not (owner check below).
-        let exploit = ctx.op_in_exploit(i);
+        let exploit = ctx.is_exploit(i);
         let shape = shape(env, &parts);
         let (prefix, tail, phase) = if exploit {
             ("", "", "in the exploit")
@@ -1599,7 +1463,7 @@ fn no_baseline(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
                     _ => {}
                 }
                 if c.class == CallClass::Assert
-                    && ctx.op_in_exploit(i)
+                    && ctx.is_exploit(i)
                     && let Some(bound) = directional(c)
                 {
                     let mut used = BTreeMap::new();
@@ -1651,37 +1515,15 @@ fn no_baseline(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
         }
     }
 
-    // The model's data-dependency phase knows a precondition read from the
-    // exploit; the transaction boundary does not. Use it when it has an
-    // exploit step, and fall back to the transaction boundary otherwise.
-    let attacks: Vec<usize> = if let Some(start) = ctx.first_exploit_step() {
-        let mut v: Vec<usize> = ctx
-            .model
-            .steps
-            .iter()
-            .filter(|step| {
-                step.kind == StepKind::Transaction
-                    && step.phase == Phase::Exploit
-                    && !ctx.step_says_setup(step)
-            })
-            .map(|step| step.op)
-            .collect();
-        v.sort_unstable();
-        if v.is_empty() { vec![start] } else { v }
-    } else {
-        ctx.txs
-            .iter()
-            .map(|t| t.op)
-            .filter(|&i| {
-                ctx.is_exploit(i)
-                    && !ctx
-                        .model
-                        .steps
-                        .iter()
-                        .any(|step| step.op == i && ctx.step_says_setup(step))
-            })
-            .collect()
-    };
+    // The attack window is the model's exploit-phase transaction steps. When
+    // the model has none (a bare `svm.send_transaction(tx)` whose transaction
+    // is not built where the trace can see it, or a Rust unit test that calls
+    // program functions directly), fall back to the trace's transactions.
+    let mut attacks: Vec<usize> = ctx.model.exploit_transactions().map(|s| s.op).collect();
+    if attacks.is_empty() {
+        attacks = ctx.txs.iter().map(|t| t.op).collect();
+    }
+    attacks.sort_unstable();
     let Some(&first_attack) = attacks.first() else {
         return;
     };
