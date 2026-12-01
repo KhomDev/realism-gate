@@ -79,6 +79,9 @@ None added. The frozen pins referenced by the pre-registration are the existing
   suites were then run explicitly). CI's full matrix passed on #66.
 - **The private outcome study was not run** (feasibility below threshold).
 - **No extended public corpora** were added; no network fetch was performed.
+- **The fuzz seed corpus was not extended** with new adversarial shapes
+  (`fuzz/corpus/*` is unchanged); the existing seeds and their deterministic
+  mutants still run in `tests/fuzz_corpus.rs` and CI.
 - The D1 fix is proven on the adversarial fixture and a unit test, not on a
   corpus (no corpus was sampled for the shape).
 - The pre-registration's binary hash is the host-specific Windows GNU release
