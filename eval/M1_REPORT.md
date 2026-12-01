@@ -74,9 +74,9 @@ None added. The frozen pins referenced by the pre-registration are the existing
   pre-registration), no end-to-end corpus run (§3), no corpus-wide invariance
   sample (§4). `eval/M1_PREREGISTRATION.md` is committed; it is a plan, and
   "opened held-out slices: none" is literal.
-- **The full test suite was not completed in one local run** in this session
-  (the host console interrupted it at ~4m23s); every suite that ran passed.
-  CI's full matrix passed on #66.
+- **The full local matrix passes** (`cargo test --locked`, exit 0; the first
+  full run was interrupted by the host console at ~4m23s, and the remaining
+  suites were then run explicitly). CI's full matrix passed on #66.
 - **The private outcome study was not run** (feasibility below threshold).
 - **No extended public corpora** were added; no network fetch was performed.
 - The D1 fix is proven on the adversarial fixture and a unit test, not on a
