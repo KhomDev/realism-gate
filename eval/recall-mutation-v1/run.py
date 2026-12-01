@@ -224,6 +224,74 @@ describe("vault", () => {
     const attacker = Keypair.generate();
 """
 
+SOL_RG01_BASE = SOL_HEADER + """
+    function test_grant_operator() public {
+        vm.prank(admin);
+        ledger.setOperator(address(0xBEEF));
+        uint256 before = token.balanceOf(attacker);
+        vm.prank(attacker);
+        ledger.repay(1);
+        assertEq(token.balanceOf(attacker), before);
+    }
+}
+"""
+
+SOL_RG02_BASE = """// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import {Test} from "forge-std/Test.sol";
+
+contract Config {
+    uint256 public fee;
+
+    function setFee(uint256 f) external {
+        fee = f;
+    }
+}
+
+contract PrivilegedPoc is Test {
+    Config config;
+    address admin = makeAddr("admin");
+    address attacker = makeAddr("attacker");
+
+    function setUp() public {
+        config = new Config();
+    }
+
+    function test_changes_fee() public {
+        uint256 before = address(config).balance;
+        vm.prank(attacker);
+        config.setFee(1);
+        assertEq(address(config).balance, before);
+    }
+}
+"""
+
+SOL_RG03_BASE = """// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+import {Test} from "forge-std/Test.sol";
+import {Vault} from "src/Vault.sol";
+import {IERC20} from "src/interfaces/IERC20.sol";
+
+contract DeployerPoc is Test {
+    Vault vault;
+    IERC20 token;
+    address attacker = makeAddr("attacker");
+
+    function setUp() public {
+        vault = new Vault();
+    }
+
+    function test_sweeps() public {
+        uint256 before = token.balanceOf(address(this));
+        vm.prank(attacker);
+        vault.sweep(address(token));
+        assertGt(token.balanceOf(address(this)), before);
+    }
+}
+"""
+
 TS_RG10_BASE = """import * as anchor from "@coral-xyz/anchor";
 import { BN, Program } from "@coral-xyz/anchor";
 import { Keypair, LAMPORTS_PER_SOL } from "@solana/web3.js";
@@ -435,6 +503,33 @@ CASES = [
             ("expect(after).to.be.greaterThan(before);", "expect(after).to.be.greaterThan(0);"),
             (".withdraw(new BN(100))", ".initializeWithdraw(new BN(100))"),
         ),
+    ),
+    (
+        "sol-rg01-grant-attacker",
+        "solidity",
+        "RG01",
+        "grant the attacker a role instead of another key",
+        "poc.t.sol",
+        SOL_RG01_BASE,
+        rep(SOL_RG01_BASE, ("ledger.setOperator(address(0xBEEF));", "ledger.setOperator(attacker);")),
+    ),
+    (
+        "sol-rg02-prank-admin",
+        "solidity",
+        "RG02",
+        "prank as the role holder in the exploit",
+        "poc.t.sol",
+        SOL_RG02_BASE,
+        rep(SOL_RG02_BASE, ("vm.prank(attacker);\n        config.setFee(1);", "vm.prank(admin);\n        config.setFee(1);")),
+    ),
+    (
+        "sol-rg03-deployer",
+        "solidity",
+        "RG03",
+        "run the gated call as the test contract that deployed the protocol",
+        "poc.t.sol",
+        SOL_RG03_BASE,
+        rep(SOL_RG03_BASE, ("        vm.prank(attacker);\n        vault.sweep(address(token));", "        vault.sweep(address(token));")),
     ),
 ]
 

@@ -28,9 +28,10 @@ differs from the committed file.
   held-out). It is reported as assigned, but every case was executed in one
   pass and no rule code changed, so neither half was protected (see the
   pre-registration amendment).
-- Only RG04, RG06, RG08, RG09, RG10 and RG11 are covered, in the languages
-  below; RG01/RG02/RG03 and the declaration rules are not. A `1/1` cell has a
-  Wilson interval of `[0.21, 1.0]`: one mutant is not evidence of a rate.
+- Only RG01-RG03 and RG04, RG06, RG08, RG09, RG10, RG11 are covered (14 cases),
+  in the languages below; the declaration rules RG12-RG20 have no mutant. A
+  `1/1` cell has a Wilson interval of `[0.21, 1.0]`: one mutant is not evidence
+  of a rate.
 - Validity checks the targeted rule only. A base can legitimately carry a
   different finding; that does not make it a bad base.
 

@@ -43,11 +43,12 @@ precision. The binary is the frozen Windows GNU release, sha256
 
 ### 3.1 Mutation recall (in-sample, synthetic)
 
-11 valid mutants, 11 detected. Pooled **11/11 = 100%**, Wilson 95%
-`[0.741, 1.0]`. By split: tuning 3/3 `[0.439, 1.0]`, held-out 8/8
-`[0.676, 1.0]` — both **in-sample** because every case was authored and run in
-one pass (pre-registration amendment). Rules covered: RG04, RG06, RG08, RG09,
-RG10, RG11 across Solidity, Rust and TypeScript. One `1/1` cell is not a rate.
+14 valid mutants, 14 detected. Pooled **14/14 = 100%**, Wilson 95%
+`[0.785, 1.0]`. By split: tuning 4/4 `[0.510, 1.0]`, held-out 10/10
+`[0.723, 1.0]` — both **in-sample** because every case was authored and run in
+one pass (pre-registration amendment). Rules covered: RG01-RG03, RG04, RG06,
+RG08, RG09, RG10, RG11 across Solidity, Rust and TypeScript. One `1/1` cell is
+not a rate.
 
 Reproduce: `python eval/recall-mutation-v1/run.py <binary> eval/recall-mutation-v1/results.json eval/recall-mutation-v1/results.md` (`--check` reproduces).
 
@@ -114,8 +115,9 @@ was run with an equivalent Python driver and verified `ALL OK`.
 - **No held-out measurement.** The mutation cases are in-sample; both split
   halves were executed together and no rule code changed. No held-out slice was
   opened.
-- **Mutation coverage is partial:** RG04/06/08/09/10/11 only, one case per
-  `(rule, language)` cell. RG01/RG02/RG03 and RG12-RG20 have no mutant.
+- **Mutation coverage is partial:** RG01-RG03, RG04/06/08/09/10/11 only, one
+  case per `(rule, language)` cell (14 cases). Declaration rules RG12-RG20 have
+  no mutant.
 - **No precision measurement.** The e2e numbers are counts; no flag was
   labelled, so there is no precision or recall-on-real-outcomes number.
 - **Peak RSS and run time are host-specific** and vary with psutil sampling.
