@@ -8,31 +8,16 @@ may change in any minor release.
 
 ## [Unreleased]
 
-### Added
+### Changed
 
-- **Anthropic Directory plugin** at `plugin-directory/`: the skill (worded so
-  the agent does not run the CLI) and read-only commands (`allowed-tools` is
-  only Read, Grep, Glob and LS). No hooks, no `bin/` installer. A 1024×1024
-  icon sits at `plugin-directory/.claude-plugin/icon.png`. The full plugin in
-  `plugin/` is unchanged. `tests/plugin_directory.rs` pins the Directory
-  rules. The marketplace lists it as `realism-gate-lite`.
-
-### Fixed
-
-- **The Directory plugin README no longer names the icon file.** The
-  Anthropic Directory validator treats an image path in `README.md` as
-  "an image or font file that the plugin's code could run" and refuses the
-  listing. The README is plain text; the required icon remains at
-  `.claude-plugin/icon.png` and is not referenced from other files in that
-  tree. A privacy policy is in `plugin-directory/PRIVACY.md` (no data is
-  collected, stored or sent). `plugin.json` sets `privacyPolicyUrl`,
-  `documentationUrl` and `supportUrl` to GitHub URLs on `main`.
-- **The Directory plugin no longer mentions adding a local server.** The
-  validator refuses text that tells the user to add a server the plugin
-  does not declare. `plugin-directory/` is CLI-only: it covers installing
-  and running `realism-gate` and reading its output. `documentationUrl`
-  points at `plugin-directory/README.md`. `tests/plugin_directory.rs`
-  fails if any file in that tree contains `mcp`.
+- **`syn` 3.0.10** (from 2.0.119) parses Rust tests. syn 3 removes
+  `Arm::guard` and carries a match guard as `Pat::Guard` on the arm's
+  pattern; `rg-frontend-rust` now reads it from there, so guards are lowered
+  as before. No output change: every golden case is byte-identical. syn 3.0.10
+  declares rust-version 1.71, so the MSRV stays 1.95. Supersedes Dependabot
+  PR #56, which did not compile.
+- `rg-frontend-rust` changed, so it is re-published at the next release
+  (its own version is still 1.5.0).
 
 ## [1.5.6] - 2026-12-01
 
@@ -141,6 +126,37 @@ Fixes only. No new rule, flag, default, severity or archive layout.
   account is still reported in setup, because the fabricated vault balance is
   the cheat the rule is for. The setup-write expectations in `class3`,
   `class4` and the inline-allow fixture were updated to the narrowed meaning.
+
+### Also in 1.5.4 (recorded late)
+
+These shipped in v1.5.4 but were listed under Unreleased until
+2026-12-01. They change only the Anthropic Directory plugin, not the CLI.
+
+#### Added
+
+- **Anthropic Directory plugin** at `plugin-directory/`: the skill (worded so
+  the agent does not run the CLI) and read-only commands (`allowed-tools` is
+  only Read, Grep, Glob and LS). No hooks, no `bin/` installer. A 1024×1024
+  icon sits at `plugin-directory/.claude-plugin/icon.png`. The full plugin in
+  `plugin/` is unchanged. `tests/plugin_directory.rs` pins the Directory
+  rules. The marketplace lists it as `realism-gate-lite`.
+
+#### Fixed
+
+- **The Directory plugin README no longer names the icon file.** The
+  Anthropic Directory validator treats an image path in `README.md` as
+  "an image or font file that the plugin's code could run" and refuses the
+  listing. The README is plain text; the required icon remains at
+  `.claude-plugin/icon.png` and is not referenced from other files in that
+  tree. A privacy policy is in `plugin-directory/PRIVACY.md` (no data is
+  collected, stored or sent). `plugin.json` sets `privacyPolicyUrl`,
+  `documentationUrl` and `supportUrl` to GitHub URLs on `main`.
+- **The Directory plugin no longer mentions adding a local server.** The
+  validator refuses text that tells the user to add a server the plugin
+  does not declare. `plugin-directory/` is CLI-only: it covers installing
+  and running `realism-gate` and reading its output. `documentationUrl`
+  points at `plugin-directory/README.md`. `tests/plugin_directory.rs`
+  fails if any file in that tree contains `mcp`.
 
 ## [1.5.3] - 2026-11-27
 
