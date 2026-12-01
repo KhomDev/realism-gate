@@ -440,9 +440,13 @@ impl<'p> Env<'p> {
                     line: Some(value.pos.line),
                 });
             }
-            let alias = key(value);
+            // `address who = abi.decode(abi.encode(admin), (address))` carries
+            // the same address as `address who = admin`; peel the abi wrapper
+            // before following the alias.
+            let inner = identity_through_wrapper(value);
+            let alias = key(inner);
             if alias != k
-                && is_identity_shaped(value)
+                && is_identity_shaped(inner)
                 && let Some(p) = self.privileged_depth(&alias, depth + 1)
             {
                 return Some(p);
@@ -578,6 +582,26 @@ fn identity_arg(arg: &Expr, types: &BTreeMap<String, String>) -> Option<String> 
     Some(k)
 }
 
+/// Peel the ABI wrappers that carry an address value through unchanged, so
+/// `abi.decode(abi.encode(admin), (address))` resolves to `admin`. Only the
+/// wrappers that take exactly one value (`abi.encode`, `abi.encodePacked`)
+/// or whose first argument is the value (`abi.decode`) are peeled; a call
+/// that combines several values is left alone.
+fn identity_through_wrapper(e: &Expr) -> &Expr {
+    if let ExprKind::Call { callee, args, .. } = &e.kind
+        && let ExprKind::Member(_, method) = &callee.kind
+    {
+        match method.as_str() {
+            "decode" if !args.is_empty() => return identity_through_wrapper(&args[0]),
+            "encode" | "encodePacked" if args.len() == 1 => {
+                return identity_through_wrapper(&args[0]);
+            }
+            _ => {}
+        }
+    }
+    e
+}
+
 fn is_identity_shaped(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Ident(n) => n != "true" && n != "false",
@@ -699,6 +723,29 @@ mod tests {
         assert!(is_grant_method("addOperator"));
         assert!(!is_grant_method("setFee"));
         assert!(!is_grant_method("transfer"));
+    }
+
+    #[test]
+    fn abi_wrappers_are_peeled_to_the_identity_they_carry() {
+        let p = Project::from_sources(&[(
+            "t.sol",
+            "contract T { function f() public { address who = abi.decode(abi.encode(admin), (address)); address two = abi.encode(a, b); } }",
+        )]);
+        let body = p.units[0].contracts[0].functions[0].body.clone().unwrap();
+        let inits: Vec<&Expr> = body
+            .iter()
+            .filter_map(|s| match &s.kind {
+                crate::ir::StmtKind::Decl { init: Some(e), .. } => Some(e),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(inits.len(), 2);
+        assert_eq!(key(identity_through_wrapper(inits[0])), "admin");
+        // A multi-value encode is not a wrapper around one identity.
+        assert_eq!(
+            key(identity_through_wrapper(inits[1])),
+            compact(&inits[1].text)
+        );
     }
 
     #[test]
