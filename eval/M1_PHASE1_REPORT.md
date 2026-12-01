@@ -70,14 +70,13 @@ Run in this checkout with
   (51 s, no warnings).
 - `python scripts/check_hygiene.py` — pass.
 - Targeted test suites above — pass.
-- The full `cargo test --locked --no-fail-fast` was started and every suite it
-  reached passed (model, rules, adversarial, golden, f1_binding, f2, f3,
-  floor_properties, fuzz_corpus, mcp_bounded, mcp_props, …); the process was
-  interrupted by the host console at ~4m23s before the last suites
-  (`mcp_stdio`, `move_lang`, `options`, `p1c_fixes`, `phase_identity`,
-  `plugin`, `plugin_directory`, `precision_floor`, `properties`, `review`,
-  `schema`, `security`, `typescript`, `verify_fix_*`). Those suites are not
-  reported as run here. CI on #66 runs the full set.
+- The full test matrix passed locally in two passes (the first full run was
+  interrupted by the host console at ~4m23s; the remaining suites were then
+  run explicitly), `cargo test --locked`, exit 0: lib and every integration
+  binary, including `mcp_stdio`, `move_lang`, `options`, `p1c_fixes`,
+  `phase_identity`, `plugin`, `plugin_directory`, `precision_floor`,
+  `properties`, `review`, `schema`, `security`, `typescript` and
+  `verify_fix_*`. No test failed and no suite was skipped.
 
 ## 5. Open maintainer decisions
 
@@ -93,12 +92,14 @@ Run in this checkout with
 
 ## 6. What was not done or could not be verified
 
-- **No merge.** #66 is open, not merged; CI was still running here.
+- **No merge at first draft.** #66 was open when this report was first
+  written; it was merged as `68e907a` after all 22 checks passed.
 - **Phase 2 was not measured.** No mutation-recall run, no end-to-end corpus
   run, no invariance sampling over corpora. `eval/M1_PREREGISTRATION.md`
   records the plan and the frozen commit; no held-out result exists.
-- **The full test suite was not completed in this session** (console
-  interruption, §4); per-suite results above are what actually ran.
+- **The full test suite** now passes locally (`cargo test --locked`, exit 0);
+  the first full run was interrupted by the host console at ~4m23s and the
+  remaining suites were re-run explicitly (see §4). No suite was skipped.
 - **No new corpora** were added.
 - **The private outcome study (2.4) was not run.** Its feasibility probe is in
   `_private-tools/rejection-taxonomy/outcome-study/FEASIBILITY.md` (private,
