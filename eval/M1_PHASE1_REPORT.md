@@ -103,9 +103,9 @@ Run in this checkout with
 - **No new corpora** were added.
 - **The fuzz seed corpus was not extended** with the brief's adversarial shapes;
   `fuzz/corpus/*` is unchanged.
-- **The private outcome study (2.4) was not run.** Its feasibility probe is in
-  `_private-tools/rejection-taxonomy/outcome-study/FEASIBILITY.md` (private,
-  not in this repo). The headline: 2 ledger rows link exactly and 29 probably,
-  below the brief's threshold of about 30 exact, so the study is not started.
+- **The private outcome study (2.4) was not run.** Its feasibility probe is
+  kept in a private directory outside this repository. The headline: 2 ledger
+  rows link exactly and 29 probably, below the brief's threshold of about 30
+  exact, so the study is not started.
 - The fix is proven on the adversarial fixture and the unit test; it is not
   proven on a corpus. No corpus was sampled for this shape.
