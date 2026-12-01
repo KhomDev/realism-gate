@@ -101,6 +101,8 @@ Run in this checkout with
   the first full run was interrupted by the host console at ~4m23s and the
   remaining suites were re-run explicitly (see §4). No suite was skipped.
 - **No new corpora** were added.
+- **The fuzz seed corpus was not extended** with the brief's adversarial shapes;
+  `fuzz/corpus/*` is unchanged.
 - **The private outcome study (2.4) was not run.** Its feasibility probe is in
   `_private-tools/rejection-taxonomy/outcome-study/FEASIBILITY.md` (private,
   not in this repo). The headline: 2 ledger rows link exactly and 29 probably,
