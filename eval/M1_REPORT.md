@@ -62,11 +62,11 @@ None added. The frozen pins referenced by the pre-registration are the existing
    external contract's body. The maintainer picks.
 2. **The recorded 1.5.x decisions were not touched:** RG04's `fund_*` narrowing,
    and RG01/RG03 firing under the pre-registered `tests/f1_binding.rs`.
-3. **2.4 go/no-go.** The feasibility probe (private,
-   `_private-tools/rejection-taxonomy/outcome-study/FEASIBILITY.md`) found 2
-   exact and 29 probable ledger-to-PoC links out of 124, below the brief's
-   threshold of about 30 exact. Recommendation: do not run the outcome study
-   without a source that maps a ledger row to a report id or path.
+3. **2.4 go/no-go.** The feasibility probe (kept in a private directory outside
+   this repository) found 2 exact and 29 probable ledger-to-PoC links out of
+   124, below the brief's threshold of about 30 exact. Recommendation: do not
+   run the outcome study without a source that maps a ledger row to a report
+   id or path.
 
 ## 6. What was not done or could not be verified
 
