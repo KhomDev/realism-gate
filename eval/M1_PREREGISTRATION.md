@@ -167,4 +167,19 @@ a rule's meaning.
 
 ## Amendments
 
-(none yet)
+### 2026-12-01 — Phase 2 executed as in-sample only
+
+The mutation cases did not exist when this file was committed, and they were
+all authored and run in one pass afterwards. The tuning/held-out split is
+reported as assigned, but **neither half was protected**: every case was
+executed together, and no rule code changed as a result. Both halves are
+therefore **in-sample**, and no cell here is a held-out number.
+
+The mutation set covers RG04, RG06, RG08, RG09, RG10, RG11 only (not RG01-RG03
+or the declaration rules), with one case per `(rule, language)` cell. A `1/1`
+cell's Wilson interval is `[0.21, 1.0]`; it is not a rate.
+
+The corpora were fetched and run (§3) and the invariance sample was run (§4);
+the results are in `eval/e2e-v1/` and `eval/invariance-v1/`. All are in-sample
+or corpus counts, not precision. No severity, default, flag or rule meaning
+changed.
