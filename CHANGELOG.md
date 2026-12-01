@@ -8,6 +8,22 @@ may change in any minor release.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A privileged prank reached through `abi.encode`/`abi.decode` is reported as
+  RG02.** `address who = abi.decode(abi.encode(admin), (address)); vm.prank(who)`
+  was not treated as a prank to the privileged `admin`: the identity pass
+  followed a plain alias to another variable but not the ABI wrapper around the
+  same value, so only RG08 fired. `rg-model`'s alias follow now peels
+  `abi.encode(x)`, `abi.encodePacked(x)` and `abi.decode(x, (T))` down to the
+  value they carry; a call that combines several values is left alone. Covered
+  by `privileged_address_round_tripped_through_abi_encode_decode` in
+  `tests/adversarial.rs` (previously `#[ignore]`d) and a unit test in
+  `rg-model`. The golden manifest is byte-identical: no committed fixture uses
+  the shape.
+- `rg-model` changed and is re-published at the next release (its own version
+  is still 1.5.6).
+
 ### Changed
 
 - **`syn` 3.0.10** (from 2.0.119) parses Rust tests. syn 3 removes
