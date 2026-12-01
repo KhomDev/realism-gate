@@ -14,7 +14,7 @@ an amendment.
 |---|---|---|---|---|---|
 | [#66](https://github.com/KhomDev/realism-gate/pull/66) | `m1/abis-alias-rg02` | `fix(model): report RG02 for a privileged prank aliased through abi.encode/decode` | `68e907a` (rebase) | A privileged prank reached through `abi.encode`/`abi.decode` did not fire RG02 (D1) | the un-ignored adversarial case; an `rg-model` unit test; the 7-relation `tests/metamorphic.rs` |
 | [#67](https://github.com/KhomDev/realism-gate/pull/67) | `m1/reports` | `docs(eval): M1 preregistration and Phase 1 / final reports` | `c4ef4d7` (rebase) | — (docs) | — |
-| this PR | `m1/phase2` | `eval(m1): mutation recall, corpus runs and invariance (in-sample)` | pending | — (eval + reports) | — |
+| [#68](https://github.com/KhomDev/realism-gate/pull/68) | `m1/phase2` | `eval(m1): mutation recall, corpus runs and invariance (in-sample)` | `a87d796`, `6763f62` (rebase) | — (eval + reports) | the three harnesses; 14 mutation cases |
 
 All checks passed before each merge. No version bump, tag, release or `v1`
 move was made.
