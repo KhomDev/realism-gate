@@ -13,4 +13,4 @@ or, if they do not have cargo-binstall:
 
     cargo install --locked realism-gate
 
-Then `realism-gate --version` should report 1.5.4 or later.
+Then `realism-gate --version` should report 1.5.5 or later.

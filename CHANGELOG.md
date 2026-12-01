@@ -34,6 +34,39 @@ may change in any minor release.
   points at `plugin-directory/README.md`. `tests/plugin_directory.rs`
   fails if any file in that tree contains `mcp`.
 
+## [1.5.5] - 2026-12-01
+
+One phase/identity source of truth. No new rule, flag, default, severity,
+archive layout or output change: the golden manifest is byte-identical before
+and after.
+
+### Changed
+
+- **The exploit model is the one phase source.** `TestModel::phase_at(op)`
+  returns a step's own phase, or, for a write or an assertion, the phase of
+  the step it sits inside; `op_is_exploit(op)` is the single question a rule
+  asks (`Phase::Check`, after the measured window, is not the exploit);
+  `exploit_transactions()` is RG10's attack window. The setup-word fallback
+  (`init`/`create`/`fund`/`update config`/…) moved into the model and is
+  applied once, where the phase is computed.
+- **The Solana rules read the model instead of re-deriving the phase.**
+  `Ctx::first_exploit_step`, `Ctx::step_says_setup`, `says_setup`,
+  `find_exploit_start`, the rule-level `SETUP_TX_WORDS` and `instruction_words`
+  are deleted; RG02/RG03/RG04/RG06/RG08/RG09/RG10 call `model`'s phase. One
+  documented private shim reproduces the trace boundary only when the model
+  has no exploit step at all (an assertion-only TypeScript test).
+- **The disputed RG01/RG03/RG10 cases are unchanged.** An admin grant that is
+  the exploit, a wallet-admin `pause`, and an absolute-threshold reserve claim
+  keep their current outcomes; the disagreement with a single human label is
+  recorded in `tests/phase_identity.rs`, not coded away. The pre-registered
+  binding contract (`tests/f1_binding.rs`, 26 tests) is untouched.
+
+### Library crates
+
+- `rg-model` and `rg-rules` changed, so both are re-published at 1.5.5 (their
+  code changed; the internal API has no stability guarantee). `rg-render`
+  moves with the tool version as always. The other libraries stay at 1.5.0.
+
 ## [1.5.4] - 2026-11-30
 
 Fixes only. No new rule, flag, default, severity or archive layout.
@@ -1202,6 +1235,7 @@ First release.
   `bench/defihacklabs.json`, `docs/benchmark.md`), re-measured in CI.
 
 [Unreleased]: https://github.com/KhomDev/realism-gate/compare/v1.5.4...HEAD
+[1.5.5]: https://github.com/KhomDev/realism-gate/compare/v1.5.4...v1.5.5
 [1.5.4]: https://github.com/KhomDev/realism-gate/compare/v1.5.3...v1.5.4
 [1.5.3]: https://github.com/KhomDev/realism-gate/compare/v1.5.2...v1.5.3
 [1.5.2]: https://github.com/KhomDev/realism-gate/compare/v1.5.1...v1.5.2
