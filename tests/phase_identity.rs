@@ -298,6 +298,39 @@ fn test_a() {
     );
 }
 
+#[test]
+fn a_setup_word_never_demotes_the_last_exploit_transaction() {
+    // The setup-word fallback is a tiebreak between setup and the attack, so
+    // it needs an attack after it. A transaction named with a setup word that
+    // has no exploit transaction after it is the attack: here the only
+    // transaction is `initialize_withdraw`, and the effect is read after it.
+    let src = r#"
+fn send(svm: &mut LiteSVM, ix: Instruction, signers: &[&Keypair]) {
+    let payer = signers[0].pubkey();
+    let tx = Transaction::new_signed_with_payer(&[ix], Some(&payer), signers, svm.latest_blockhash());
+    svm.send_transaction(tx).unwrap();
+}
+#[test]
+fn test_a() {
+    let mut svm = LiteSVM::new();
+    let attacker = Keypair::new();
+    svm.airdrop(&attacker.pubkey(), 10_000).unwrap();
+    let before = svm.get_balance(&attacker.pubkey()).unwrap();
+    send(&mut svm, initialize_withdraw_ix(&attacker.pubkey()), &[&attacker]);
+    assert!(svm.get_balance(&attacker.pubkey()).unwrap() > before);
+}
+"#;
+    let models = models_from_sources(&[("tests/t.rs", src)]);
+    let m = one(&models);
+    let step = step_with(m, "initialize_withdraw");
+    assert_eq!(
+        step.phase,
+        Phase::Exploit,
+        "the last transaction is the attack, whatever its name: {step:?}"
+    );
+    assert_eq!(m.exploit_transactions().count(), 1);
+}
+
 // ---------------------------------------------------------------------------
 // A2: the identity graph
 

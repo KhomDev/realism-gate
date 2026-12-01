@@ -4,7 +4,7 @@
   "generated_from_commit": "",
   "binary_sha256": "b444cd5742b4adccb941701a86dd3b06886742dbdd3a6cb2410a8f426d90b46f",
   "tool_version": "1.5.3",
-  "case_count": 167,
+  "case_count": 169,
   "cases": [
     {
       "argv": [
@@ -15,8 +15,8 @@
         "json"
       ],
       "exit": 0,
-      "stdout_sha256": "5fb668d74def04920de2f5b8d65a491def69a782d28950bb156e948c0a89620d",
-      "stdout_bytes": 45889,
+      "stdout_sha256": "c0845295ad0cb1384ab007bea002b1e125c38e6b59af91234163e8caa6d783e4",
+      "stdout_bytes": 47495,
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "stderr_bytes": 0,
       "compare_stderr": true
@@ -30,8 +30,8 @@
         "sarif"
       ],
       "exit": 0,
-      "stdout_sha256": "d1284826880cd2c993ffdfcd3f59600bddfe48e71e0b120b5bf04764db642771",
-      "stdout_bytes": 89172,
+      "stdout_sha256": "08294d083c311d95be8b26b4fa8d762080e14fc8c98afb83e49ea8f4d8655c3c",
+      "stdout_bytes": 91798,
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "stderr_bytes": 0,
       "compare_stderr": true
@@ -1362,6 +1362,36 @@
       "exit": 0,
       "stdout_sha256": "7142cc0932b170e80596a5bcc4c396f4e3a62124026a9bed07dab78f0933ce00",
       "stdout_bytes": 1136,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "compare_stderr": true
+    },
+    {
+      "argv": [
+        "check",
+        "tests/fixtures/bad/RG10_setup_word_exploit.ts",
+        "--no-declaration",
+        "--format",
+        "json"
+      ],
+      "exit": 0,
+      "stdout_sha256": "da41f8fd02133329aa3783ecc393059613a737c58e6c46d4712ce29f7ea4bbd9",
+      "stdout_bytes": 1143,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "compare_stderr": true
+    },
+    {
+      "argv": [
+        "check",
+        "tests/fixtures/bad/RG10_setup_word_exploit_after_setup.ts",
+        "--no-declaration",
+        "--format",
+        "json"
+      ],
+      "exit": 0,
+      "stdout_sha256": "e0443cc9ef3a74294226980421bd21a1c39d66da3fa3b54dd42e54bd2c4cf0ef",
+      "stdout_bytes": 1155,
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "stderr_bytes": 0,
       "compare_stderr": true

@@ -473,6 +473,27 @@ fn ts_rg10_no_baseline() {
     );
 }
 
+/// The setup-word fallback must not demote the attack itself. The same PoC as
+/// `RG10_no_baseline.ts` with the exploit instruction renamed
+/// `initializeWithdraw`: 1.5.4 reported nothing here.
+#[test]
+fn ts_rg10_setup_word_exploit() {
+    expect(
+        "tests/fixtures/bad/RG10_setup_word_exploit.ts",
+        &[("RG10", Warn, 19)],
+    );
+}
+
+/// The same with an ordinary setup call before the renamed exploit: 1.5.5
+/// reported nothing here.
+#[test]
+fn ts_rg10_setup_word_exploit_after_setup() {
+    expect(
+        "tests/fixtures/bad/RG10_setup_word_exploit_after_setup.ts",
+        &[("RG10", Warn, 20)],
+    );
+}
+
 #[test]
 fn ts_rg11_live_rpc() {
     expect("tests/fixtures/bad/RG11_live_rpc.ts", &[("RG11", Warn, 15)]);
