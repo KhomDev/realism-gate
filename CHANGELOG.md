@@ -34,6 +34,51 @@ may change in any minor release.
   points at `plugin-directory/README.md`. `tests/plugin_directory.rs`
   fails if any file in that tree contains `mcp`.
 
+## [1.5.6] - 2026-12-01
+
+Fixes only. No new rule, flag, default, severity or archive layout. Output
+changes only on tests whose last exploit transaction is named with a setup
+word; every committed golden case other than the two new fixtures is
+byte-identical.
+
+### Fixed
+
+- **The setup-word fallback no longer demotes the attack itself.** A step
+  whose instruction name carries a setup word (`init`, `create`, `fund`,
+  `update config`, ...) is treated as setup even when the position rule put
+  it in the exploit. Applied per step, that also moved the *last* exploit
+  transaction into setup when its name happened to carry such a word, and
+  RG10 went silent on a PoC with no before-value: in 1.5.4 when the renamed
+  call was the test's only transaction, and in 1.5.5 once an ordinary setup
+  call preceded it (1.5.5's no-exploit-step fallback hid the first shape, not
+  the cause). The fallback now runs once every step exists, in
+  `rg_model::exploit::apply_setup_words`, and demotes a transaction only when
+  an exploit transaction follows it; a non-transaction step keeps the old
+  behaviour. A setup-word step before the attack (`fund_attacker`, then
+  `withdraw`) is still setup.
+- **What else changes on those tests.** The same demotion could leave a test
+  with no exploit step at all, and the rules then fell back to treating
+  every op as the exploit. Such tests now get the phase the model computes:
+  a spurious RG08 on a test whose renamed last call was demoted goes away,
+  and an RG04 that fired only through that fallback (a write after a
+  `fund_*` step, then a renamed last call) no longer does. That second
+  result matches what every 1.5.x release already reports when the last call
+  is not renamed: since 1.5.4, a write after a setup-word step is a setup
+  write and RG04 does not report it. That narrowing can miss a state cheat
+  placed right after a `fund_*`-named step; it is a known limitation of the
+  1.5.4 RG04 change, not introduced here.
+- Regression coverage: `tests/fixtures/bad/RG10_setup_word_exploit.ts` and
+  `RG10_setup_word_exploit_after_setup.ts` (RG10 must fire on both), and
+  `a_setup_word_never_demotes_the_last_exploit_transaction` in
+  `tests/phase_identity.rs`. The golden manifest gains the two fixtures'
+  cases and the `tests/fixtures/bad` directory cases that now include them;
+  every other golden case is byte-identical.
+
+### Library crates
+
+- `rg-model` changed and is re-published at 1.5.6; `rg-render` moves with the
+  tool version. `rg-rules` did not change and stays at 1.5.5.
+
 ## [1.5.5] - 2026-12-01
 
 One phase/identity source of truth. No new rule, flag, default, severity,
@@ -1234,7 +1279,8 @@ First release.
 - A pinned public-corpus benchmark (`scripts/bench-corpus.sh`,
   `bench/defihacklabs.json`, `docs/benchmark.md`), re-measured in CI.
 
-[Unreleased]: https://github.com/KhomDev/realism-gate/compare/v1.5.4...HEAD
+[Unreleased]: https://github.com/KhomDev/realism-gate/compare/v1.5.6...HEAD
+[1.5.6]: https://github.com/KhomDev/realism-gate/compare/v1.5.5...v1.5.6
 [1.5.5]: https://github.com/KhomDev/realism-gate/compare/v1.5.4...v1.5.5
 [1.5.4]: https://github.com/KhomDev/realism-gate/compare/v1.5.3...v1.5.4
 [1.5.3]: https://github.com/KhomDev/realism-gate/compare/v1.5.2...v1.5.3

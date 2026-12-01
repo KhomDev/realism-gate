@@ -2374,7 +2374,7 @@ dependencies = [
 
 [[package]]
 name = "realism-gate"
-version = "1.5.5"
+version = "1.5.6"
 dependencies = [
  "clap",
  "proptest",
@@ -2514,7 +2514,7 @@ dependencies = [
 
 [[package]]
 name = "rg-model"
-version = "1.5.5"
+version = "1.5.6"
 dependencies = [
  "regex",
  "rg-frontend-move",
@@ -2543,7 +2543,7 @@ dependencies = [
 
 [[package]]
 name = "rg-render"
-version = "1.5.5"
+version = "1.5.6"
 dependencies = [
  "rg-ir",
  "rg-model",
