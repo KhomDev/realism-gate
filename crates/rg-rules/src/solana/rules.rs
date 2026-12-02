@@ -1000,6 +1000,13 @@ fn no_assertion(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     if test.should_panic {
         return;
     }
+    // The test boundary is the tool's (a top-level script, or a fragment the
+    // CLI wrapped without being asked): the author never claimed this is a
+    // test that should assert, so "it asserts nothing" says nothing about the
+    // PoC. This is the setup-script false positive (D5).
+    if test.synthetic {
+        return;
+    }
     let mut asserts = 0;
     let mut logs = 0;
     for (i, _, c) in ctx.trace.calls() {
@@ -1068,11 +1075,19 @@ fn const_value(env: &Env<'_>, e: &Expr, depth: usize) -> Option<ConstVal> {
         ExprKind::Lit(Lit::Bool(b)) => Some(ConstVal::Bool(*b)),
         ExprKind::Lit(Lit::Str(s)) => Some(ConstVal::Str(s.clone())),
         ExprKind::Ident(name) => {
-            // A local assigned exactly one constant value, e.g. `const
-            // AMOUNT = 100` or `let stolen = 100 * LAMPORTS_PER_SOL` where
-            // the whole expression is constant. More than one assignment is
-            // a variable, not a constant.
+            // A local assigned exactly one constant value, e.g. `let stolen =
+            // 100 * LAMPORTS_PER_SOL` where the whole expression is constant.
+            // More than one assignment is a variable, not a constant; and an
+            // assignment that is not the declaration's initializer may be
+            // conditional (`let failed; try { .. } catch { failed = true }`),
+            // so it is not a constant either. The IR flattens branches.
             let values = env.assigns.get(name)?;
+            if values
+                .iter()
+                .any(|v| !env.declared.contains(&(*v as *const Expr as usize)))
+            {
+                return None;
+            }
             let mut found: Option<ConstVal> = None;
             for v in values {
                 let cv = const_value(env, v, depth + 1)?;
@@ -1165,6 +1180,10 @@ fn resolved_text(
 ) -> Option<String> {
     if let ExprKind::Ident(name) = &e.kind
         && let Some([one]) = ctx.env.assigns.get(name).map(Vec::as_slice)
+        // The single assignment must be the declaration's initializer. An
+        // assignment in a branch (`catch { failed = true }`) is not a
+        // constant expression, even when its value is one.
+        && ctx.env.declared.contains(&(*one as *const Expr as usize))
     {
         let pure = ctx.env.is_constant(one);
         let mut inert = assert_calls.clone();

@@ -6,10 +6,33 @@ All notable changes to this project are recorded here. The format follows
 output (schema 1) is the stable interface; the library API and the text output
 may change in any minor release.
 
-## [Unreleased]
+## [1.5.7] - 2026-12-02
 
 ### Fixed
 
+- **RG09 does not treat a local assigned only in a `catch` or branch as a
+  constant.** `let failed; try { .. } catch { failed = true }; assert.isTrue(failed)`
+  was reported as "`failed` is a constant", although the assertion fails when
+  the call succeeds: the assignment runs only in the branch. The IR flattens
+  branches and the constant check read the single assignment. A local is now a
+  constant only when its value is the declaration's initializer
+  (`let a = 1; assert_eq!(a, 1)` still fires); an assignment after the
+  declaration is not, even when it is the only one and its value is a literal.
+  Covered by `a_local_assigned_only_in_a_catch_is_not_a_constant` and
+  `a_local_initialized_with_a_constant_is_still_a_tautology` in
+  `tests/typescript.rs`.
+- **RG08 is silent on a file the tool, not the author, made a test.** A
+  top-level script (`scripts/setup.ts`, `solve.ts`) has no `it()`/`#[test]`;
+  the frontend read it as one script test, and RG08 then reported that the
+  "test" asserts nothing. The suite name made the false positive visible as
+  `setup::fragment` or a script's `main`. A test whose boundary the tool
+  supplied is now marked synthetic, and RG08 skips it. `--fragment` is the
+  operator saying the file is a test body, so that boundary is theirs and RG08
+  still fires there; a `.rs`/`.ts`/`.js` file given explicitly without the flag
+  is still read as a fragment, but RG08 does not judge it. Covered by
+  `a_top_level_script_with_no_test_is_not_flagged_for_asserting_nothing` and
+  `an_auto_detected_fragment_is_not_flagged_for_asserting_nothing` in
+  `tests/typescript.rs`.
 - **A policy file inside the repository is refused regardless of path
   casing on Windows.** `--declaration` and `--config` must live outside the
   tree under review, but the containment check compared paths
@@ -57,8 +80,11 @@ may change in any minor release.
   `tests/adversarial.rs` (previously `#[ignore]`d) and a unit test in
   `rg-model`. The golden manifest is byte-identical: no committed fixture uses
   the shape.
-- `rg-model` changed and is re-published at the next release (its own version
-  is still 1.5.6).
+- `rg-model` changed and is re-published at the next release. `rg-ir` gains
+  `Function::synthetic` and `Op::decl`, `rg-frontend-ts` sets the synthetic
+  boundary on a script, and `rg-rules` reads both; all four move to 1.5.7
+  (`rg-ir` and `rg-frontend-ts` to 1.5.1, `rg-rules` to 1.5.6).
+  `rg-render` moves with the tool version.
 
 ### Changed
 
@@ -1347,7 +1373,8 @@ First release.
 - A pinned public-corpus benchmark (`scripts/bench-corpus.sh`,
   `bench/defihacklabs.json`, `docs/benchmark.md`), re-measured in CI.
 
-[Unreleased]: https://github.com/KhomDev/realism-gate/compare/v1.5.6...HEAD
+[Unreleased]: https://github.com/KhomDev/realism-gate/compare/v1.5.7...HEAD
+[1.5.7]: https://github.com/KhomDev/realism-gate/compare/v1.5.6...v1.5.7
 [1.5.6]: https://github.com/KhomDev/realism-gate/compare/v1.5.5...v1.5.6
 [1.5.5]: https://github.com/KhomDev/realism-gate/compare/v1.5.4...v1.5.5
 [1.5.4]: https://github.com/KhomDev/realism-gate/compare/v1.5.3...v1.5.4

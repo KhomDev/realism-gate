@@ -873,6 +873,9 @@ impl<'s> Lower<'s> {
                 let f = &mut self.functions[function];
                 f.test = true;
                 f.hook = false;
+                // The file has no test: the boundary is the tool's, so RG08
+                // must not say the script "asserts nothing".
+                f.synthetic = true;
                 if f.name.is_empty() {
                     f.name = "script".to_string();
                 }

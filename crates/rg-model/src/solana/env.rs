@@ -223,6 +223,10 @@ pub fn role_of(name: &str) -> Option<String> {
 #[derive(Debug, Default)]
 pub struct Env<'p> {
     pub assigns: BTreeMap<String, Vec<&'p Expr>>,
+    /// Every `Expr` that is a declaration's initializer (`let x = ..`). A
+    /// name is a compile-time constant only when all of its assignments are
+    /// in here; a later assignment may run in a branch.
+    pub declared: BTreeSet<usize>,
     /// `const` and `static` items of the files the test reads.
     pub consts: BTreeMap<String, &'p Expr>,
     /// Keys of the program ids the test loads.
@@ -250,6 +254,9 @@ impl<'p> Env<'p> {
                 OpKind::Assign { target, value } => {
                     if let Some(v) = value {
                         env.assigns.entry(target.clone()).or_default().push(v);
+                        if op.decl {
+                            env.declared.insert(*v as *const Expr as usize);
+                        }
                     }
                 }
                 OpKind::Call(c) => {
@@ -553,7 +560,9 @@ impl<'p> Env<'p> {
 
     /// Whether `e` is a compile-time constant in this test: a literal, a
     /// `const` item, an arithmetic combination of constants, or a local whose
-    /// every assignment is a constant.
+    /// every assignment is its declaration's constant initializer. A name
+    /// assigned later, even once and even to a constant, is not constant: the
+    /// assignment may be inside a branch or a `catch` that did not run.
     pub fn is_constant(&self, e: &Expr) -> bool {
         self.is_constant_depth(e, 0)
     }
@@ -579,12 +588,17 @@ impl<'p> Env<'p> {
                     return true;
                 }
                 // A local assigned more than one value is a flag that changes
-                // as the test runs (`called = true` in an event callback).
+                // as the test runs (`called = true` in an event callback), and
+                // an assignment that is not the declaration's initializer may
+                // be conditional (`let failed; try { .. } catch { failed =
+                // true }`). The IR flattens branches, so neither is constant.
                 let values = self.values(path);
                 let first = values.first().map(|v| compact(&v.text));
                 !values.is_empty()
                     && values.iter().all(|v| {
-                        Some(compact(&v.text)) == first && self.is_constant_depth(v, depth + 1)
+                        self.declared.contains(&(*v as *const Expr as usize))
+                            && Some(compact(&v.text)) == first
+                            && self.is_constant_depth(v, depth + 1)
                     })
             }
             _ => false,

@@ -121,6 +121,13 @@ pub struct Op<'p> {
     /// is a helper. A transaction is usually built inside a generic `send`
     /// wrapper, so the call site is where the reader sees what it does.
     pub site: Option<Site<'p>>,
+    /// The assignment is the binding of a declaration (`let x = ..`; in Rust
+    /// and TypeScript) rather than a later assignment to an existing name.
+    /// Only a declaration's initializer can make a local a compile-time
+    /// constant: `let failed; try { .. } catch { failed = true }` assigns a
+    /// constant to a name that is not constant, because whether the assignment
+    /// ran is a runtime fact the flattened IR does not keep.
+    pub decl: bool,
     scope: Rc<Scope<'p>>,
 }
 
@@ -409,7 +416,7 @@ impl<'p> Builder<'p, '_> {
         self.stack.pop();
     }
 
-    fn push(&mut self, kind: OpKind<'p>, pos: Pos) {
+    fn push(&mut self, kind: OpKind<'p>, pos: Pos, decl: bool) {
         let fr = self.frame();
         let op = Op {
             kind,
@@ -417,6 +424,7 @@ impl<'p> Builder<'p, '_> {
             pos,
             in_setup_helper: fr.setup,
             site: fr.site,
+            decl,
             scope: Rc::clone(&fr.scope),
         };
         self.ops.push(op);
@@ -439,6 +447,7 @@ impl<'p> Builder<'p, '_> {
                             value: init.as_ref(),
                         },
                         stmt.pos,
+                        true,
                     );
                 }
             }
@@ -468,7 +477,7 @@ impl<'p> Builder<'p, '_> {
                     .then(|| self.resolve(callee, args.len()))
                     .flatten();
                 let pos = e.pos;
-                self.push(OpKind::Call(call), pos);
+                self.push(OpKind::Call(call), pos, false);
                 if let Some((unit, f)) = inline {
                     self.inline(unit, f, args, e);
                 }
@@ -484,6 +493,7 @@ impl<'p> Builder<'p, '_> {
                         value: Some(rhs),
                     },
                     e.pos,
+                    false,
                 );
             }
             _ => {

@@ -2374,7 +2374,7 @@ dependencies = [
 
 [[package]]
 name = "realism-gate"
-version = "1.5.6"
+version = "1.5.7"
 dependencies = [
  "clap",
  "proptest",
@@ -2496,7 +2496,7 @@ dependencies = [
 
 [[package]]
 name = "rg-frontend-ts"
-version = "1.5.0"
+version = "1.5.1"
 dependencies = [
  "oxc_allocator",
  "oxc_ast",
@@ -2507,14 +2507,14 @@ dependencies = [
 
 [[package]]
 name = "rg-ir"
-version = "1.5.0"
+version = "1.5.1"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "rg-model"
-version = "1.5.6"
+version = "1.5.7"
 dependencies = [
  "regex",
  "rg-frontend-move",
@@ -2543,7 +2543,7 @@ dependencies = [
 
 [[package]]
 name = "rg-render"
-version = "1.5.6"
+version = "1.5.7"
 dependencies = [
  "rg-ir",
  "rg-model",
@@ -2554,7 +2554,7 @@ dependencies = [
 
 [[package]]
 name = "rg-rules"
-version = "1.5.5"
+version = "1.5.6"
 dependencies = [
  "regex",
  "rg-frontend-move",

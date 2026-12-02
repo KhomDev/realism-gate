@@ -503,9 +503,22 @@ fn load_project(
         if wrap {
             fragment = true;
             let wrapped = wrap_fragment(&src, &ext);
-            if ext == "rs" {
-                units.push(crate::solana::parse_rust::parse_source(&path, &wrapped));
-            } else if let Some(u) = crate::solana::parse_ts::parse_fragment(&path, &wrapped) {
+            let unit = if ext == "rs" {
+                Some(crate::solana::parse_rust::parse_source(&path, &wrapped))
+            } else {
+                crate::solana::parse_ts::parse_fragment(&path, &wrapped)
+            };
+            if let Some(mut u) = unit {
+                // Auto-detected wrapping invents the test boundary: the file
+                // has no test the author wrote. `--fragment` is the operator
+                // saying it is a test body, so that boundary is theirs and
+                // RG08 may judge it. Without the flag the wrapper is the
+                // tool's, and RG08 stays silent (D5: setup scripts).
+                if !force && let Some(file) = &mut u.solana {
+                    for f in file.functions.iter_mut().filter(|f| f.test) {
+                        f.synthetic = true;
+                    }
+                }
                 units.push(u);
             }
         } else if let Some(u) = project::parse_any(&path, &src) {

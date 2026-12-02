@@ -70,6 +70,12 @@ pub struct Function {
     pub hook: bool,
     /// Marked `#[should_panic]`: the test passes only if it fails.
     pub should_panic: bool,
+    /// The test boundary is the tool's, not the author's: a file with no test
+    /// was read as one script body (`a script`, `--fragment` auto-detection),
+    /// or the fragment wrapper supplied the `#[test]` / `it()`. Rules that
+    /// judge the assertion itself must not invent a verdict about a test the
+    /// author never wrote: RG08 is silent on such a test.
+    pub synthetic: bool,
     /// Parameter names, excluding `self`, in order. A pattern parameter that is
     /// not a plain name is recorded as an empty string.
     pub params: Vec<String>,

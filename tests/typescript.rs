@@ -323,3 +323,62 @@ fn a_helper_read_labelled_before_and_after_is_a_baseline() {
     let src = "const [before] = getBalances(attacker.publicKey, \"Beginning\");\nawait program.methods.withdraw(new BN(1)).accounts({ recipient: attacker.publicKey }).signers([attacker]).rpc();\nconst [after] = getBalances(attacker.publicKey, \"Resulting\");\nassert(after > before, \"gained\");";
     assert!(!example_rules(src).contains(&"RG10"));
 }
+
+// D4 and D5, found by the model-labelled review of the v2 run.
+
+#[test]
+fn a_local_assigned_only_in_a_catch_is_not_a_constant() {
+    // `let failed;` has no initializer; the only assignment runs when the call
+    // throws. The IR flattens the branch, so the value must not be treated as
+    // the local's constant.
+    let src = "let failed;\ntry {\n  await program.methods.withdraw(new BN(1)).accounts({ recipient: attacker.publicKey }).signers([attacker]).rpc();\n} catch {\n  failed = true;\n}\nassert.isTrue(failed);";
+    assert!(!example_rules(src).contains(&"RG09"));
+}
+
+#[test]
+fn a_local_initialized_with_a_constant_is_still_a_tautology() {
+    let src = "let amount = 1;\nawait program.methods.withdraw(new BN(1)).accounts({ recipient: attacker.publicKey }).signers([attacker]).rpc();\nassert.equal(amount, 1);";
+    assert!(example_rules(src).contains(&"RG09"));
+}
+
+#[test]
+fn a_top_level_script_with_no_test_is_not_flagged_for_asserting_nothing() {
+    // No `it()` anywhere: the CLI may read the file as one script body, but
+    // the author never wrote a test, so "it asserts nothing" (RG08) is not a
+    // defect of the PoC.
+    let src = "import * as anchor from \"@coral-xyz/anchor\";\nasync function main() {\n  await program.methods.withdraw().rpc();\n  console.log(\"done\");\n}\nmain();\n";
+    let r = source_report(src);
+    assert!(
+        r.findings.iter().all(|f| f.rule != "RG08"),
+        "{:?}",
+        r.findings
+    );
+}
+
+#[test]
+fn an_auto_detected_fragment_is_not_flagged_for_asserting_nothing() {
+    // The file is passed explicitly and has no top-level test, so the CLI
+    // wraps it. That boundary is the tool's; RG08 stays silent. With
+    // `--fragment` the operator asserts it is a test body, and RG08 fires.
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("setup.ts");
+    std::fs::write(
+        &path,
+        "const provider = anchor.AnchorProvider.env();\nconst program = anchor.workspace.Vault;\nawait program.methods.initialize().rpc();\n",
+    )
+    .unwrap();
+    let run = |extra: &[&str]| {
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_realism-gate"));
+        cmd.arg("check")
+            .arg(&path)
+            .args(["--no-declaration", "--format", "text"])
+            .args(extra)
+            .env("NO_COLOR", "1");
+        let out = cmd.output().expect("binary runs");
+        String::from_utf8_lossy(&out.stdout).to_string()
+    };
+    let auto = run(&[]);
+    assert!(!auto.contains("RG08"), "{auto}");
+    let forced = run(&["--fragment"]);
+    assert!(forced.contains("RG08"), "{forced}");
+}

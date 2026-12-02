@@ -102,7 +102,9 @@ main().catch(console.error);
 "#,
     );
     assert_eq!(r.summary.tests, 1, "{:?}", r.findings);
-    assert!(r.active().any(|f| f.rule == "RG08"), "{:?}", r.findings);
+    // The boundary is the tool's: the author wrote a script, not a test, so
+    // "it asserts nothing" (RG08) is not a defect of the PoC (D5).
+    assert!(!r.active().any(|f| f.rule == "RG08"), "{:?}", r.findings);
 }
 
 // ------------------------------------------------- class 1: the attacker's own key
