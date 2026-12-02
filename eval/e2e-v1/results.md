@@ -1,12 +1,12 @@
 # End-to-end corpus run
 
-Binary sha256 `b0daf17ff6686ed9b3485b8eff1b901c4feb0fcbb8f65c26282bbad300f92a8e`. Not a precision measurement.
+Binary sha256 `e404377fde9256c99cc0e27291a15f8af5ca90c55e5ddb78874c2a9011620e8a`. Not a precision measurement.
 
 | Corpus | files | suites | tests | parse errors | findings | seconds | peak RSS |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| in_sample | 891 | 869 | 886 | 2 | 658 | 29.421 | 63.5 MB |
-| later | 944 | 922 | 948 | 2 | 665 | 4.599 | 68.4 MB |
-| fresh | 57 | 57 | 72 | 0 | 64 | 0.126 | 9.8 MB |
+| in_sample | 891 | 869 | 886 | 2 | 658 | 1.582 | 63.6 MB |
+| later | 944 | 922 | 948 | 2 | 665 | 6.504 | 68.3 MB |
+| fresh | 57 | 57 | 72 | 0 | 64 | 0.148 | 8.8 MB |
 
 ## Findings per rule
 
