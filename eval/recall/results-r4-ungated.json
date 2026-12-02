@@ -1,0 +1,297 @@
+{
+  "cells": {
+    "RG08": {
+      "rust": {
+        "detected": 8,
+        "interval": null,
+        "tests_not_read": {},
+        "valid": 8
+      },
+      "solidity": {
+        "detected": 27,
+        "interval": [
+          0.8754449685379289,
+          1.0
+        ],
+        "tests_not_read": {},
+        "valid": 27
+      },
+      "typescript": {
+        "detected": 22,
+        "interval": [
+          0.8513451233948545,
+          1.0
+        ],
+        "tests_not_read": {},
+        "valid": 22
+      }
+    },
+    "RG09": {
+      "rust": {
+        "detected": 34,
+        "interval": [
+          0.8984854444077807,
+          0.9999999999999999
+        ],
+        "tests_not_read": {},
+        "valid": 34
+      },
+      "solidity": {
+        "detected": 2,
+        "interval": null,
+        "tests_not_read": {},
+        "valid": 2
+      },
+      "typescript": {
+        "detected": 23,
+        "interval": [
+          0.3891564036467999,
+          0.6748894239522614
+        ],
+        "tests_not_read": {},
+        "valid": 43
+      }
+    },
+    "RG10": {
+      "rust": {
+        "detected": 0,
+        "interval": null,
+        "tests_not_read": {},
+        "valid": 0
+      },
+      "solidity": {
+        "detected": 0,
+        "interval": null,
+        "tests_not_read": {},
+        "valid": 0
+      },
+      "typescript": {
+        "detected": 0,
+        "interval": null,
+        "tests_not_read": {},
+        "valid": 0
+      }
+    },
+    "RG11": {
+      "rust": {
+        "detected": 0,
+        "interval": null,
+        "tests_not_read": {},
+        "valid": 0
+      },
+      "solidity": {
+        "detected": 147,
+        "interval": [
+          0.9745331362492389,
+          1.0
+        ],
+        "tests_not_read": {},
+        "valid": 147
+      },
+      "typescript": {
+        "detected": 0,
+        "interval": null,
+        "tests_not_read": {},
+        "valid": 0
+      }
+    }
+  },
+  "misses": [
+    {
+      "language": "typescript",
+      "line": 964,
+      "mutant_sha256": "2f0e4c8e0604ed915c273af1053e15e1c5a8560603000b20240b56544dad1081",
+      "rule": "RG09",
+      "source": ".corpus/solana-poc-v6/cs-georgeklein--scale-amm/tests/CRITICAL_TESTS_IMPLEMENTED.ts",
+      "split": "held-out",
+      "test": "Should reduce tracked amount on partial sell"
+    },
+    {
+      "language": "typescript",
+      "line": 423,
+      "mutant_sha256": "484fd8ae13881839d6634f0f0d280f635ec4c623ac740f88e99e62d3af9d1a87",
+      "rule": "RG09",
+      "source": ".corpus/solana-poc-v6/cs-georgeklein--scale-amm/tests/quote-whitelist-audit.ts",
+      "split": "tuning",
+      "test": "Should allow authority to update whitelist"
+    },
+    {
+      "language": "typescript",
+      "line": 286,
+      "mutant_sha256": "45aa76f9c4914dd1a888be83a7809a0d6973abb75f8ca07022c4e458199502ab",
+      "rule": "RG09",
+      "source": ".corpus/solana-poc-v6/cs-jmcastellanojimenez--rektoff-capstone-project/tests/meta-lend.ts",
+      "split": "tuning",
+      "test": "Initialize protocol"
+    },
+    {
+      "language": "typescript",
+      "line": 287,
+      "mutant_sha256": "6ea0cd70d299f44a3cdcde62cce8b846927c5b2ef93378e9b6ba7ab35960d6dd",
+      "rule": "RG09",
+      "source": ".corpus/solana-poc-v6/cs-justuzair--audits/contests/others/rektoff-metalend/tests/meta-lend.ts",
+      "split": "held-out",
+      "test": "Initialize protocol"
+    },
+    {
+      "language": "typescript",
+      "line": 180,
+      "mutant_sha256": "e3d115751233ef67657cefb33e25db430de89b0ba2d6991dcc354683ff28f415",
+      "rule": "RG09",
+      "source": ".corpus/solana-poc-v6/cs-kartikvyas1604--safemask/examples/solana-demo.ts",
+      "split": "held-out",
+      "test": "Initialize protocol"
+    },
+    {
+      "language": "typescript",
+      "line": 359,
+      "mutant_sha256": "27d17b699f84c0152a8c5e40f71989ecc135429855086d43397a80ebd3bb5704",
+      "rule": "RG09",
+      "source": ".corpus/solana-poc-v6/cs-mm88nl-web--casi-app/tests/casi-escrow.ts",
+      "split": "held-out",
+      "test": "sends full amount to streamer on approve for a 1 USDC flash"
+    },
+    {
+      "language": "typescript",
+      "line": 331,
+      "mutant_sha256": "09beaa0c267097e8970284ec4fd7be32d3c440dbe347706263b8acf257fb0e43",
+      "rule": "RG09",
+      "source": ".corpus/solana-poc-v6/cs-mm88nl-web--casi-app/tests/config-admin-and-delegated-flash.ts",
+      "split": "held-out",
+      "test": "pause blocks new initialize_escrow but not settling an already-Pending escrow"
+    },
+    {
+      "language": "typescript",
+      "line": 37,
+      "mutant_sha256": "93c5a39fc01c5d0615b44f398c5e78dbeeedaac9a580fb7413d815211b5330e2",
+      "rule": "RG09",
+      "source": ".corpus/solana-poc-v6/cs-nathfavour--bytesunchecked/tests/vuln_account_closing.ts",
+      "split": "held-out",
+      "test": "Closes account (Insecure - Data remains)"
+    },
+    {
+      "language": "typescript",
+      "line": 34,
+      "mutant_sha256": "be7f13243c5fd67830c47b2169af2ac2f7c336b0efc6d940dd674a5c01aa3b56",
+      "rule": "RG09",
+      "source": ".corpus/solana-poc-v6/cs-nathfavour--bytesunchecked/tests/vuln_arithmetic_overflow.ts",
+      "split": "tuning",
+      "test": "Exploits arithmetic overflow (Insecure)"
+    },
+    {
+      "language": "typescript",
+      "line": 32,
+      "mutant_sha256": "5da1591e86b04d0f13c2493473ee3087159ad028c99dd7463ea6892b1ee4ca5d",
+      "rule": "RG09",
+      "source": ".corpus/solana-poc-v6/cs-nathfavour--bytesunchecked/tests/vuln_hook_reentrancy.ts",
+      "split": "tuning",
+      "test": "Performs withdrawal (Insecure)"
+    },
+    {
+      "language": "typescript",
+      "line": 29,
+      "mutant_sha256": "432c02c987f5743c2c70dacd41b9000589aca376062d9336ba93ea4ae288576e",
+      "rule": "RG09",
+      "source": ".corpus/solana-poc-v6/cs-nathfavour--bytesunchecked/tests/vuln_pda_seed_leak.ts",
+      "split": "held-out",
+      "test": "Initializes insecure PDA with raw sensitive seeds"
+    },
+    {
+      "language": "typescript",
+      "line": 31,
+      "mutant_sha256": "33e61b0ea5fc1632ac3d7fd8e3a2ac644aefa0e2cf93d98b185c01780a49ce9e",
+      "rule": "RG09",
+      "source": ".corpus/solana-poc-v6/cs-nathfavour--bytesunchecked/tests/vuln_zero_copy_alignment.ts",
+      "split": "held-out",
+      "test": "Initializes and updates zero-copy account"
+    },
+    {
+      "language": "typescript",
+      "line": 163,
+      "mutant_sha256": "1261521b32bf83703d51b70c5ad9a0e15895b2f969e2cf667e26175baf85db14",
+      "rule": "RG09",
+      "source": ".corpus/solana-poc-v6/cs-nishantcoder108--rust-in-practice/experiment/rektoff/capstone_bootcamp_3_/tests/meta-lend.ts",
+      "split": "held-out",
+      "test": "Initialize protocol"
+    },
+    {
+      "language": "typescript",
+      "line": 70,
+      "mutant_sha256": "bb919586ac995de08662bcc90cd58a664b4db2a0cbafef4b531cbc13ab22b2e7",
+      "rule": "RG09",
+      "source": ".corpus/solana-poc-v6/cs-sadiqsaidu--solana-security-patterns/programs/01_missing_account_validation/tests/exploit.ts",
+      "split": "tuning",
+      "test": "initializes vault"
+    },
+    {
+      "language": "typescript",
+      "line": 59,
+      "mutant_sha256": "5ab0ac6f8140621cca0568ffd65b6ecd6f9ef01cea998c09d80af321437ed422",
+      "rule": "RG09",
+      "source": ".corpus/solana-poc-v6/cs-sadiqsaidu--solana-security-patterns/programs/02_missing_authority_check/tests/exploit.ts",
+      "split": "tuning",
+      "test": "initializes config with admin"
+    },
+    {
+      "language": "typescript",
+      "line": 269,
+      "mutant_sha256": "975fbc8f31650747da047984023090c61715ad0108f13a7549a608eb7d46c1ba",
+      "rule": "RG09",
+      "source": ".corpus/solana-poc-v6/cs-seann2003--lending-audit/tests/meta-lend.ts",
+      "split": "tuning",
+      "test": "Initialize protocol"
+    },
+    {
+      "language": "typescript",
+      "line": 96,
+      "mutant_sha256": "bc04b406c21579e2939dd4fefe80267821e2feb6b29053adc015420247efca29",
+      "rule": "RG09",
+      "source": ".corpus/solana-poc-v6/cs-tradewithsg--solana-security-examples/tests/missing-account-validation.ts",
+      "split": "tuning",
+      "test": "\u274c allows unauthorized profile update in vulnerable program"
+    },
+    {
+      "language": "typescript",
+      "line": 287,
+      "mutant_sha256": "60d13bdb1491769cb14c13f63e74423e894f1c3804bb722e87d868b9248a4f1f",
+      "rule": "RG09",
+      "source": ".corpus/solana-poc-v6/cs-zsh28--rektoff/capstone/tests/meta-lend.ts",
+      "split": "held-out",
+      "test": "Initialize protocol"
+    },
+    {
+      "language": "typescript",
+      "line": 438,
+      "mutant_sha256": "983bbf9005d505ed9c07bd844b063970d287b85828bdb70903f5f0db979f8894",
+      "rule": "RG09",
+      "source": ".corpus/solana-poc-v6/orderly-code/solana-vault/packages/solana/contracts/tests/01_messaging.test.ts",
+      "split": "tuning",
+      "test": "lzReceive"
+    },
+    {
+      "language": "typescript",
+      "line": 253,
+      "mutant_sha256": "06ec8e51a34365a427c94d44e7dd15c41e5e5b4446227e9f57840d4c39ec274e",
+      "rule": "RG09",
+      "source": ".corpus/solana-poc-v6/orderly-code/solana-vault/packages/solana/contracts/tests/02_configuration.test.ts",
+      "split": "tuning",
+      "test": "initializes oapp"
+    }
+  ],
+  "seed": "rg-recall-mutate-2026-12-02",
+  "sources": {
+    "rust": {
+      "eligible_sources": 464,
+      "scanned": 150
+    },
+    "solidity": {
+      "eligible_sources": 948,
+      "scanned": 150
+    },
+    "typescript": {
+      "eligible_sources": 244,
+      "scanned": 150
+    }
+  },
+  "split": "all"
+}

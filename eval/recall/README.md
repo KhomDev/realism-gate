@@ -5,6 +5,13 @@ catch, using mutants of real PoCs rather than a regex over their text. It
 replaces the v2 harness (`eval/v2/recall.py`), whose mutants were often
 invalid and whose numbers therefore measured the generator.
 
+> **Superseded (R4, 2026-12-02).** The numbers below were produced by a
+> harness with ten defects, listed in `AMENDMENT-R4-2026-12-02.md`. Do not
+> cite them, in particular "RG09/TypeScript fails the pre-registration (FN
+> lead)": most of those misses were invalid or negated mutants, and the rest
+> were tests the rules do not read. The corrected run is `results-r4*.{json,md}`
+> and the ungated disclosure run is `results-r4-ungated.*`.
+
 ## What is here
 
 - `PREREGISTRATION.md` — the method, fixed before the first number.

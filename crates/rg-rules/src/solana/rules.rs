@@ -161,10 +161,11 @@ impl<'p, 'a> Ctx<'p, 'a> {
     /// The one shim: when the model has no exploit step at all (a TypeScript
     /// assertion-only test whose every step is module-level provider setup),
     /// there is no step to inherit from, so the boundary is the trace's own:
-    /// everything outside a setup helper is the test. This is private to the
-    /// rule crate and reproduces the boundary the rules used before the model,
-    /// for exactly the tests the model cannot place.
-    fn is_exploit(&self, i: usize) -> bool {
+    /// everything outside a setup helper is the test. This reproduces the
+    /// boundary the rules used before the model, for exactly the tests the
+    /// model cannot place. It is public so `realism-gate mutate` draws the
+    /// same line as the rules instead of its own.
+    pub fn is_exploit(&self, i: usize) -> bool {
         if self.model.steps.iter().any(|s| s.phase == Phase::Exploit) {
             return self.model.op_is_exploit(i);
         }

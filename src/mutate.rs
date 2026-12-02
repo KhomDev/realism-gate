@@ -15,17 +15,28 @@
 //! Operators implemented here:
 //!
 //! - RG08 `drop-assertion`: delete every assertion in the exploit.
-//! - RG09 `same-value-assertion`: compare an assertion's first operand with
-//!   itself.
+//! - RG09 `same-value-assertion`: compare a positive equality assertion's
+//!   subject with itself. Negated assertions (`assert_ne`, `.to.not.equal`)
+//!   are refused: `x != x` always fails and RG09 is silent on it by design.
 //! - RG10 `drop-baseline`: replace a before-the-attack measurement read with
-//!   `0`, leaving only the post-attack read.
+//!   `0`, leaving only the post-attack read. The read's name must be bound
+//!   once in the test, so the directional assertion reads the replaced value.
 //! - RG11 `unpin-fork`: drop the fork's block number (Solidity) or replace a
 //!   live-cluster URL with mainnet (Rust, TypeScript).
 //!
-//! Every mutant is checked twice: the tool must raise the target rule on it,
-//! and an independent structural predicate must find the defect. A mutant that
-//! fails either check is returned with `valid: false` and a reason, never
-//! silently dropped.
+//! A mutant is `valid` when it parses and a structural predicate finds the
+//! defect in the mutated source. Whether the tool's rule fires on it is
+//! recorded as `tool_fires` for information and is **not** a condition of
+//! validity: a generator that only emits what the tool already catches
+//! measures itself. The predicate is partly independent of the tool: RG09
+//! reads the mutated assertion's own text (positive equality, equal
+//! operands), not the lowered IR; RG08, RG10 and RG11 still read the tool's
+//! phase and call classification, so they can show the rules agree with the
+//! model but not that the model is right. Detection is measured elsewhere,
+//! by `eval/recall/run.py`.
+//!
+//! Every refusal is returned with `valid: false` and a reason, never silently
+//! dropped.
 
 use crate::engine::{self, Options};
 use crate::ir::{Expr, Lit, Pos};
@@ -61,14 +72,10 @@ pub struct Mutant {
 #[derive(Debug, Clone)]
 struct AssertionFact {
     test: String,
-    /// The assertion's name: `assert_eq`, `assertEq`, `strictEqual`, ...
-    name: String,
     line: u32,
     pos: Pos,
     /// The exact source text of the assertion call.
     text: String,
-    /// The call's arguments, with their positions.
-    args: Vec<(String, Pos)>,
     /// Whether the assertion runs in the exploit.
     exploit: bool,
 }
@@ -111,6 +118,12 @@ struct Facts {
     asserts: Vec<AssertionFact>,
     reads: Vec<ReadFact>,
     forks: Vec<ForkFact>,
+    /// Every `(test, target)` assignment or declaration in a test body, so an
+    /// operator can tell whether a name is bound once or rebound.
+    assigns: Vec<(String, String)>,
+    /// Tests the rules do not read, with the reason. They are never edited;
+    /// each is reported as a refusal so a reader can count them.
+    skipped: Vec<(String, &'static str)>,
 }
 
 /// Every mutant the operators can produce for `rule` in one source.
@@ -148,6 +161,9 @@ pub fn mutants(path: &str, source: &str, rule: &'static str) -> Result<Vec<Mutan
                 "{rule} has no mutate operator yet: the documented cheats for it are not modelled"
             ));
         }
+    }
+    for (test, reason) in &facts.skipped {
+        out.push(refused(rule, "scope", test, 0, reason));
     }
     Ok(out)
 }
@@ -255,59 +271,45 @@ fn drop_assertion(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>
     }
 }
 
-/// RG09: replace the second operand of an assertion with the first, so the
-/// assertion compares a value with itself.
+/// RG09: replace the compared operand of a positive equality assertion with
+/// the first operand, so the assertion compares a value with itself.
+///
+/// Only positive equality is rewritten. `x != x` always fails and RG09 is
+/// silent on it by design, so a negated assertion is refused with a reason
+/// rather than counted as a miss. The rewrite works on the assertion's own
+/// source text and replaces exactly one operand; the matcher chain of a chai
+/// or jest assertion is never touched, and an assertion whose matcher cannot
+/// be located is refused.
 fn same_value_assertion(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>) {
     for a in facts.asserts.iter().filter(|a| a.exploit) {
-        if !TWO_VALUE_ASSERTIONS.contains(&a.name.as_str()) {
-            continue;
-        }
-        if a.args.len() < 2 {
-            continue;
-        }
-        // Work in the assertion's exact source text. The IR normalises
-        // conversions (`x.toString()` becomes `x`), so an operand taken from
-        // it would drop the conversion the author wrote.
         let Some((call_start, call_end)) = find_span(source, a.pos, &a.text) else {
             continue;
         };
         let call = &source[call_start..call_end];
-        let Some(open) = call.find('(') else { continue };
-        let Some(close) = call.rfind(')') else {
-            continue;
+        let operands = match equality_operands(call) {
+            Ok(o) => o,
+            Err(reason) => {
+                // An assertion with no operands to compare (`assert!(c)`,
+                // `require(c)`) is not this operator's business; the others
+                // are recorded so a reader sees why they were not mutated.
+                if !matches!(reason, Refusal::NotEquality) {
+                    out.push(refused(
+                        "RG09",
+                        "same-value-assertion",
+                        &a.test,
+                        a.line,
+                        &reason.to_string(),
+                    ));
+                }
+                continue;
+            }
         };
-        if close <= open {
-            continue;
-        }
-        let inner = &call[open + 1..close];
-        let spans = arg_spans(inner);
-        if spans.len() < 2 {
-            continue;
-        }
-        let (first, _) = (spans[0], spans[1]);
-        let (second, _) = (spans[1], spans[1]);
-        // Keep the whitespace around the argument: replace only the value.
-        let mut s = second.0;
-        let mut e = second.1;
-        while s < e && inner.as_bytes()[s].is_ascii_whitespace() {
-            s += 1;
-        }
-        while e > s && inner.as_bytes()[e - 1].is_ascii_whitespace() {
-            e -= 1;
-        }
-        let replacement = inner[first.0..first.1].trim();
-        if replacement.is_empty() || replacement == &inner[s..e] {
-            continue;
-        }
-        let mut new_inner = String::with_capacity(inner.len());
-        new_inner.push_str(&inner[..s]);
-        new_inner.push_str(replacement);
-        new_inner.push_str(&inner[e..]);
-        let new_call = format!("{}{}{}", &call[..open + 1], new_inner, &call[close..]);
+        let replacement = call[operands.subject.0..operands.subject.1].trim();
         let mut mutated = String::with_capacity(source.len());
-        mutated.push_str(&source[..call_start]);
-        mutated.push_str(&new_call);
-        mutated.push_str(&source[call_end..]);
+        mutated.push_str(&source[..call_start + operands.target.0]);
+        mutated.push_str(replacement);
+        mutated.push_str(&source[call_start + operands.target.1..]);
+        let test = a.test.clone();
         out.push(checked(
             path,
             "RG09",
@@ -316,20 +318,29 @@ fn same_value_assertion(path: &str, source: &str, facts: &Facts, out: &mut Vec<M
             a.line,
             mutated,
             |project| {
+                // Read the mutated assertion's own text: a positive equality
+                // whose two operands are the same expression. The lowered IR
+                // is not consulted for the operands, so a rewrite that lost
+                // the matcher chain (`expect(x, x);`) is not accepted.
                 let facts = model_facts(project);
-                let present = facts.asserts.iter().any(|a| {
-                    a.exploit && a.args.len() >= 2 && compact(&a.args[0].0) == compact(&a.args[1].0)
+                let present = facts.asserts.iter().any(|m| {
+                    m.exploit
+                        && m.test == test
+                        && equality_operands(&m.text).is_ok_and(|o| {
+                            compact(&m.text[o.subject.0..o.subject.1])
+                                == compact(&m.text[o.target.0..o.target.1])
+                        })
                 });
                 if present {
                     Ok(())
                 } else {
-                    Err("the assertion does not compare a value with itself")
+                    Err("no positive equality assertion compares a value with itself")
                 }
             },
         ));
         break;
     }
-    if out.is_empty() {
+    if out.iter().all(|m| !m.valid) && !out.iter().any(|m| m.reason.is_some()) {
         out.push(refused(
             "RG09",
             "same-value-assertion",
@@ -340,19 +351,225 @@ fn same_value_assertion(path: &str, source: &str, facts: &Facts, out: &mut Vec<M
     }
 }
 
+/// Why an assertion is not rewritten.
+#[derive(Debug, PartialEq, Eq)]
+enum Refusal {
+    /// Not an equality assertion at all.
+    NotEquality,
+    /// A negated equality (`assert_ne`, `.to.not.equal`): comparing a value
+    /// with itself makes it fail, which RG09 does not claim to report.
+    Negated(String),
+    /// An equality-shaped assertion whose operands or matcher cannot be
+    /// located in the source text.
+    Unlocatable(String),
+}
+
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Refusal::NotEquality => write!(f, "not a two-operand equality assertion"),
+            Refusal::Negated(name) => write!(
+                f,
+                "`{name}` asserts inequality: comparing a value with itself makes it fail, which RG09 reports on purpose as nothing"
+            ),
+            Refusal::Unlocatable(why) => write!(f, "{why}"),
+        }
+    }
+}
+
+/// The two operands of a positive equality assertion, as byte spans into the
+/// assertion's source text: `subject` is the value asserted on, `target` the
+/// value it is compared with (the one the operator replaces).
+#[derive(Debug, PartialEq, Eq)]
+struct Operands {
+    subject: (usize, usize),
+    target: (usize, usize),
+}
+
+/// Positive equality assertions and matchers, as written in Solidity (forge),
+/// Rust, chai/node `assert`, and chai/jest `expect(..)` chains.
+const POSITIVE_EQUALITY: &[&str] = &[
+    "assert_eq",
+    "assertEq",
+    "assertEqual",
+    "equal",
+    "equals",
+    "eq",
+    "eql",
+    "strictEqual",
+    "deepEqual",
+    "deepStrictEqual",
+    "toBe",
+    "toEqual",
+    "toStrictEqual",
+];
+
+/// Their negated counterparts.
+const NEGATED_EQUALITY: &[&str] = &[
+    "assert_ne",
+    "assertNotEq",
+    "assertNotEqual",
+    "notEqual",
+    "notStrictEqual",
+    "notDeepEqual",
+    "notDeepStrictEqual",
+];
+
+/// Locates the operands of one equality assertion from its text.
+fn equality_operands(call: &str) -> Result<Operands, Refusal> {
+    let open = call.find('(').ok_or(Refusal::NotEquality)?;
+    let head = call[..open].trim();
+    let name = head
+        .rsplit(['.', ':'])
+        .next()
+        .unwrap_or(head)
+        .trim_end_matches('!');
+    let name = name.strip_prefix("debug_").unwrap_or(name);
+    let close = matching_paren(call, open)
+        .ok_or_else(|| Refusal::Unlocatable("the assertion's parentheses do not balance".into()))?;
+    if name == "expect" {
+        return expect_chain_operands(call, open, close);
+    }
+    if NEGATED_EQUALITY.contains(&name) {
+        return Err(Refusal::Negated(name.to_string()));
+    }
+    if !POSITIVE_EQUALITY.contains(&name) {
+        return Err(Refusal::NotEquality);
+    }
+    let inner_start = open + 1;
+    let spans = arg_spans(&call[inner_start..close]);
+    if spans.len() < 2 {
+        return Err(Refusal::Unlocatable(format!(
+            "`{name}` has fewer than two operands"
+        )));
+    }
+    let subject = trimmed(call, inner_start + spans[0].0, inner_start + spans[0].1);
+    let target = trimmed(call, inner_start + spans[1].0, inner_start + spans[1].1);
+    if subject.0 == subject.1 || target.0 == target.1 {
+        return Err(Refusal::Unlocatable("an operand is empty".into()));
+    }
+    Ok(Operands { subject, target })
+}
+
+/// `expect(subject[, message]).to.[deep.]equal(target)`: the subject is the
+/// first argument of `expect`, the target the first argument of the matcher
+/// call. The member chain between them is never rewritten.
+fn expect_chain_operands(call: &str, open: usize, close: usize) -> Result<Operands, Refusal> {
+    let mut members: Vec<&str> = Vec::new();
+    let mut rest = &call[close + 1..];
+    while let Some(after_dot) = rest.trim_start().strip_prefix('.') {
+        let after_dot = after_dot.trim_start();
+        let end = after_dot
+            .find(|c: char| !(c.is_alphanumeric() || c == '_' || c == '$'))
+            .unwrap_or(after_dot.len());
+        if end == 0 {
+            break;
+        }
+        members.push(&after_dot[..end]);
+        rest = &after_dot[end..];
+    }
+    let Some(matcher) = members.last().copied() else {
+        return Err(Refusal::Unlocatable(
+            "the expect(..) chain has no matcher".into(),
+        ));
+    };
+    if members.contains(&"not") {
+        return Err(Refusal::Negated(format!(
+            "expect(..).{}",
+            members.join(".")
+        )));
+    }
+    let rest_trimmed = rest.trim_start();
+    if !rest_trimmed.starts_with('(') {
+        // `.to.be.true`, `.to.exist`: a property matcher, not a comparison.
+        return Err(Refusal::NotEquality);
+    }
+    if !POSITIVE_EQUALITY.contains(&matcher) {
+        return Err(Refusal::NotEquality);
+    }
+    let matcher_open = call.len() - rest_trimmed.len();
+    let Some(matcher_close) = matching_paren(call, matcher_open) else {
+        return Err(Refusal::Unlocatable(
+            "the matcher call's parentheses do not balance".into(),
+        ));
+    };
+    let tail = call[matcher_close + 1..].trim();
+    if !(tail.is_empty() || tail == ";") {
+        return Err(Refusal::Unlocatable(
+            "the matcher call is followed by more code".into(),
+        ));
+    }
+    let subject_args = arg_spans(&call[open + 1..close]);
+    let target_args = arg_spans(&call[matcher_open + 1..matcher_close]);
+    let (Some(s), Some(t)) = (subject_args.first(), target_args.first()) else {
+        return Err(Refusal::Unlocatable("an operand is missing".into()));
+    };
+    let subject = trimmed(call, open + 1 + s.0, open + 1 + s.1);
+    let target = trimmed(call, matcher_open + 1 + t.0, matcher_open + 1 + t.1);
+    if subject.0 == subject.1 || target.0 == target.1 {
+        return Err(Refusal::Unlocatable("an operand is empty".into()));
+    }
+    Ok(Operands { subject, target })
+}
+
+/// `(start, end)` narrowed to exclude surrounding whitespace.
+fn trimmed(text: &str, mut start: usize, mut end: usize) -> (usize, usize) {
+    let bytes = text.as_bytes();
+    while start < end && bytes[start].is_ascii_whitespace() {
+        start += 1;
+    }
+    while end > start && bytes[end - 1].is_ascii_whitespace() {
+        end -= 1;
+    }
+    (start, end)
+}
+
+/// The index of the `)` that closes the `(` at `open`, skipping strings.
+fn matching_paren(text: &str, open: usize) -> Option<usize> {
+    let mut depth = 0i32;
+    let mut in_str: Option<char> = None;
+    let mut escaped = false;
+    for (i, c) in text[open..].char_indices() {
+        if let Some(q) = in_str {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == q {
+                in_str = None;
+            }
+            continue;
+        }
+        match c {
+            '"' | '\'' | '`' => in_str = Some(c),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return (c == ')').then_some(open + i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 /// The top-level comma-separated spans of a call's argument list, as byte
 /// offsets into `inner`.
 fn arg_spans(inner: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut depth = 0i32;
     let mut in_str: Option<char> = None;
+    let mut escaped = false;
     let mut start = 0usize;
     for (i, c) in inner.char_indices() {
         if let Some(q) = in_str {
-            if c == '\\' {
-                continue;
-            }
-            if c == q {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == q {
                 in_str = None;
             }
             continue;
@@ -373,8 +590,8 @@ fn arg_spans(inner: &str) -> Vec<(usize, usize)> {
 }
 
 /// RG10: a measurement is read before the attack and again after it. Replace
-/// the earlier read with `0`, leaving the assertion over the later read. The
-/// rule fires because the asserted value is read only after the attack.
+/// the earlier read with `0`, leaving the assertion over the later read, which
+/// is then the only measurement the claim rests on.
 fn drop_baseline(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>) {
     // The claim assertion may be classified as the measured window's check
     // rather than the exploit, so do not require `exploit` here: what matters
@@ -383,7 +600,7 @@ fn drop_baseline(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>)
         facts
             .asserts
             .iter()
-            .any(|a| is_directional_assertion(&a.text) && a.text.contains(binding))
+            .any(|a| is_directional_assertion(&a.text) && mentions(&a.text, binding))
     };
     if !facts
         .reads
@@ -410,6 +627,28 @@ fn drop_baseline(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>)
         if !after {
             continue;
         }
+        // The directional assertion must read *this* value. A name that is
+        // declared again or reassigned later in the test is read by the
+        // assertion at its later value, so replacing the first read does not
+        // remove the baseline the claim depends on.
+        let binding = before.binding.as_deref().unwrap_or_default();
+        let bound = facts
+            .assigns
+            .iter()
+            .filter(|(t, b)| *t == before.test && b == binding)
+            .count();
+        if bound != 1 {
+            out.push(refused(
+                "RG10",
+                "drop-baseline",
+                &before.test,
+                before.line,
+                &format!(
+                    "`{binding}` is bound {bound} times in the test, so the directional assertion may read a later value than the one replaced"
+                ),
+            ));
+            continue;
+        }
         let Some((start, end)) = find_span(source, before.pos, &before.text) else {
             continue;
         };
@@ -434,13 +673,19 @@ fn drop_baseline(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>)
                     .reads
                     .iter()
                     .any(|r| !r.exploit && r.signature == before.signature);
+                let bound_once = facts
+                    .assigns
+                    .iter()
+                    .filter(|(t, b)| *t == before.test && b == binding)
+                    .count()
+                    == 1;
                 let directional = before.binding.as_deref().is_some_and(|binding| {
                     facts
                         .asserts
                         .iter()
-                        .any(|a| is_directional_assertion(&a.text) && a.text.contains(binding))
+                        .any(|a| is_directional_assertion(&a.text) && mentions(&a.text, binding))
                 });
-                if later && !earlier && directional {
+                if later && !earlier && directional && bound_once {
                     Ok(())
                 } else {
                     Err("the read is still taken before the attack, or no directional assertion remains")
@@ -475,6 +720,20 @@ fn unpin_fork(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>) {
             mutated
         } else {
             if fork.args.len() < 2 {
+                continue;
+            }
+            // RG11 documents "no later `vm.rollFork`": a roll re-pins the
+            // fork, so an unpinned `createSelectFork` in a file that rolls
+            // is not the defect. Refuse rather than count the rule's correct
+            // silence as a miss.
+            if source.contains("rollFork(") {
+                out.push(refused(
+                    "RG11",
+                    "unpin-fork",
+                    &fork.test,
+                    fork.line,
+                    "the file calls vm.rollFork, which re-pins an unpinned fork",
+                ));
                 continue;
             }
             let Some((start, end)) = find_span(source, fork.pos, &fork.call) else {
@@ -523,9 +782,9 @@ fn unpin_fork(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>) {
     }
 }
 
-/// Runs the report and the structural predicate. A mutant is valid only when
-/// it parses, the target rule fires, and the predicate agrees the defect is
-/// there.
+/// Runs the report and the structural predicate. A mutant is valid when it
+/// parses and the predicate finds the defect in the mutated source. Whether
+/// the tool's rule fires is recorded, not required.
 fn checked(
     path: &str,
     rule: &'static str,
@@ -666,6 +925,20 @@ fn delete_line(source: &str, (start, end): (usize, usize)) -> Option<(usize, usi
     Some((line_start, end))
 }
 
+/// Whether `text` uses `name` as a whole identifier, not as part of a longer
+/// one (`a` is not in `balance`).
+fn mentions(text: &str, name: &str) -> bool {
+    if name.is_empty() {
+        return false;
+    }
+    let ident = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    text.match_indices(name).any(|(at, _)| {
+        let before = text[..at].chars().next_back();
+        let after = text[at + name.len()..].chars().next();
+        !before.is_some_and(ident) && !after.is_some_and(ident)
+    })
+}
+
 fn compact(text: &str) -> String {
     text.chars().filter(|c| !c.is_whitespace()).collect()
 }
@@ -698,19 +971,26 @@ fn solana_facts(project: &Project, out: &mut Facts) {
             if test.synthetic {
                 continue;
             }
+            // A test the rules do not read is not a PoC the tool judges:
+            // an initialisation test later tests build on, or a test that
+            // drives no harness. Editing it would count a deliberate silence
+            // as a missed defect.
+            let gate = solana::gate(project, &scopes, &suite, test, &declared);
+            if let Some(reason) = gate.reason() {
+                out.skipped.push((test.name.clone(), reason));
+                continue;
+            }
             let tr = solana::trace::build(&scopes, suite.unit, test);
             let env = solana::env::Env::new(project, &tr);
             let ctx = solana::rules::Ctx::new(project, &tr, &env, &suite.name, None, &declared);
             for (i, op, call) in tr.calls() {
-                let exploit = ctx.model.op_is_exploit(i);
+                let exploit = ctx.is_exploit(i);
                 if call.class == solana::trace::CallClass::Assert {
                     out.asserts.push(AssertionFact {
                         test: test.name.clone(),
-                        name: call.name.clone(),
                         line: op.pos.line,
                         pos: op.pos,
                         text: call.expr.text.clone(),
-                        args: call.args.iter().map(|a| (a.text.clone(), a.pos)).collect(),
                         exploit,
                     });
                 }
@@ -739,6 +1019,11 @@ fn solana_facts(project: &Project, out: &mut Facts) {
                 }
             }
             // Reads bound by a declaration: the before-value shape.
+            for op in &tr.ops {
+                if let solana::trace::OpKind::Assign { target, .. } = &op.kind {
+                    out.assigns.push((test.name.clone(), target.clone()));
+                }
+            }
             for (i, op) in tr.ops.iter().enumerate() {
                 if let solana::trace::OpKind::Assign {
                     target,
@@ -754,7 +1039,7 @@ fn solana_facts(project: &Project, out: &mut Facts) {
                         signature: sig,
                         pos: op.pos,
                         text: value.text.clone(),
-                        exploit: ctx.model.op_is_exploit(i),
+                        exploit: ctx.is_exploit(i),
                         declared: true,
                         binding: Some(target.clone()),
                     });
@@ -775,11 +1060,9 @@ fn solidity_facts(project: &Project, out: &mut Facts) {
                 if call.class == SolCallClass::Assert {
                     out.asserts.push(AssertionFact {
                         test: test.name.clone(),
-                        name: call.method.clone(),
                         line: op.pos.line,
                         pos: op.pos,
                         text: call.expr.text.clone(),
-                        args: call.args.iter().map(|a| (a.text.clone(), a.pos)).collect(),
                         exploit,
                     });
                 }
@@ -805,6 +1088,11 @@ fn solidity_facts(project: &Project, out: &mut Facts) {
                         args: call.args.iter().map(|a| (a.text.clone(), a.pos)).collect(),
                         live_url: None,
                     });
+                }
+            }
+            for op in &tr.ops {
+                if let trace::OpKind::Assign { target, .. } = &op.kind {
+                    out.assigns.push((test.name.clone(), target.clone()));
                 }
             }
             for op in &tr.ops {
@@ -842,14 +1130,11 @@ fn move_facts(project: &Project, out: &mut Facts) {
     for test in &file.tests {
         for call in &test.calls {
             if call.name == "assert" {
-                let args = split_top_level(&call.args);
                 out.asserts.push(AssertionFact {
                     test: test.name.clone(),
-                    name: call.name.clone(),
                     line: call.pos.line,
                     pos: call.pos,
                     text: call.text.clone(),
-                    args: args.iter().map(|a| (a.clone(), call.pos)).collect(),
                     exploit: true,
                 });
             }
@@ -868,27 +1153,6 @@ fn move_facts(project: &Project, out: &mut Facts) {
         }
     }
 }
-
-/// Assertions whose two operands are values a tautology can compare. A
-/// `require(cond, "message")` has a message, not a second value, and an
-/// `assert!` carries one condition; replacing either is how a generator
-/// produces an invalid mutant.
-const TWO_VALUE_ASSERTIONS: &[&str] = &[
-    "assert_eq",
-    "assert_ne",
-    "assertEq",
-    "assertNotEq",
-    "assertEqual",
-    "assertNotEqual",
-    "assert.equal",
-    "assert.notEqual",
-    "assert.deepEqual",
-    "assert.strictEqual",
-    "strictEqual",
-    "deepEqual",
-    "equal",
-    "notEqual",
-];
 
 /// Whether the assertion is a directional claim (`>`, `<`, `>=`, `<=`), which
 /// is the shape RG10 reads.
@@ -1000,47 +1264,9 @@ fn is_live_url(url: &str) -> bool {
             .any(|host| text.contains(host))
 }
 
-fn split_top_level(args: &str) -> Vec<String> {
-    let inner = args.trim().trim_start_matches('(').trim_end_matches(')');
-    let mut out = Vec::new();
-    let mut depth = 0i32;
-    let mut in_str = None;
-    let mut start = 0;
-    let bytes: Vec<char> = inner.chars().collect();
-    for (i, c) in bytes.iter().enumerate() {
-        if let Some(q) = in_str {
-            if *c == q {
-                in_str = None;
-            }
-            continue;
-        }
-        match c {
-            '"' | '\'' => in_str = Some(*c),
-            '(' | '[' | '{' => depth += 1,
-            ')' | ']' | '}' => depth -= 1,
-            ',' if depth == 0 => {
-                out.push(
-                    bytes[start..i]
-                        .iter()
-                        .collect::<String>()
-                        .trim()
-                        .to_string(),
-                );
-                start = i + 1;
-            }
-            _ => {}
-        }
-    }
-    let last: String = bytes[start..].iter().collect();
-    if !last.trim().is_empty() {
-        out.push(last.trim().to_string());
-    }
-    out
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{Mutant, mutants};
+    use super::{Mutant, Refusal, equality_operands, mutants};
 
     fn source_of(m: &Mutant) -> &str {
         &m.source
@@ -1102,6 +1328,18 @@ mod tests {
     }
 
     #[test]
+    fn rg11_refuses_a_fork_that_a_later_roll_re_pins() {
+        let src = "contract VaultDrainTest {\n    function test_drain() public {\n        vm.createSelectFork(RPC_URL, 19_000_000);\n        vm.rollFork(19_000_000);\n        vault.drain();\n    }\n}\n";
+        let got = mutants("test/Vault.t.sol", src, "RG11").unwrap();
+        assert!(got.iter().all(|m| !m.valid), "{got:?}");
+        assert!(
+            got.iter()
+                .any(|m| m.reason.as_deref().unwrap_or("").contains("rollFork")),
+            "{got:?}"
+        );
+    }
+
+    #[test]
     fn a_base_that_already_raises_the_rule_is_refused() {
         let src = "import * as anchor from \"@coral-xyz/anchor\";\nit(\"drains\", async () => {\n  await program.methods.drain().rpc();\n});\n";
         let err = mutants("tests/exploit.ts", src, "RG08").unwrap_err();
@@ -1137,5 +1375,148 @@ mod tests {
     fn a_rule_with_no_operator_is_an_error_not_a_silent_zero() {
         let src = "import * as anchor from \"@coral-xyz/anchor\";\nit(\"drains\", async () => {\n  await program.methods.drain().rpc();\n  assert.equal(after, 1);\n});\n";
         assert!(mutants("tests/exploit.ts", src, "RG04").is_err());
+    }
+
+    // ---- RG09 operator: polarity and chain preservation ----------------
+
+    const TS_HEAD: &str = "import * as anchor from \"@coral-xyz/anchor\";\nimport { expect } from \"chai\";\ndescribe(\"p\", () => {\n  it(\"drains\", async () => {\n    await program.methods.drain().rpc();\n";
+    const TS_TAIL: &str = "  });\n});\n";
+
+    fn ts_one(assertion: &str) -> String {
+        format!("{TS_HEAD}    {assertion}\n{TS_TAIL}")
+    }
+
+    fn valid_source(src: &str) -> Option<String> {
+        mutants("tests/exploit.ts", src, "RG09")
+            .unwrap()
+            .into_iter()
+            .find(|m| m.valid)
+            .map(|m| m.source)
+    }
+
+    #[test]
+    fn rg09_refuses_a_negated_rust_assertion() {
+        let src = "use litesvm::LiteSVM;\n#[test]\nfn t() {\n    let mut svm = LiteSVM::new();\n    svm.send_transaction(tx).unwrap();\n    assert_ne!(a, b);\n}\n";
+        let got = mutants("tests/exploit.rs", src, "RG09").unwrap();
+        assert!(got.iter().all(|m| !m.valid), "{got:?}");
+        assert!(
+            got.iter()
+                .any(|m| m.reason.as_deref().unwrap_or("").contains("assert_ne")),
+            "{got:?}"
+        );
+    }
+
+    #[test]
+    fn rg09_rewrites_a_positive_rust_assertion() {
+        let src = "use litesvm::LiteSVM;\n#[test]\nfn t() {\n    let mut svm = LiteSVM::new();\n    svm.send_transaction(tx).unwrap();\n    assert_eq!(a, b, \"msg\");\n}\n";
+        let got = mutants("tests/exploit.rs", src, "RG09").unwrap();
+        let ok = got.iter().find(|m| m.valid).expect("a valid mutant");
+        assert!(
+            source_of(ok).contains("assert_eq!(a, a, \"msg\");"),
+            "{}",
+            source_of(ok)
+        );
+    }
+
+    #[test]
+    fn rg09_keeps_the_chai_matcher_chain() {
+        let got = valid_source(&ts_one("expect(after, \"msg\").to.equal(true);")).unwrap();
+        assert!(
+            got.contains("expect(after, \"msg\").to.equal(after);"),
+            "{got}"
+        );
+        let got = valid_source(&ts_one("expect(after).to.equal(before);")).unwrap();
+        assert!(got.contains("expect(after).to.equal(after);"), "{got}");
+        let got = valid_source(&ts_one("expect(a).to.deep.equal(b);")).unwrap();
+        assert!(got.contains("expect(a).to.deep.equal(a);"), "{got}");
+        let got = valid_source(&ts_one("expect(x).toBe(y);")).unwrap();
+        assert!(got.contains("expect(x).toBe(x);"), "{got}");
+    }
+
+    #[test]
+    fn rg09_refuses_negated_and_property_chai_matchers() {
+        for line in [
+            "expect(x, \"m\").to.not.equal(y);",
+            "expect(x).to.not.eql(y);",
+            "expect(x).not.toBe(y);",
+            "assert.notEqual(x, y);",
+            "assert.notStrictEqual(x, y);",
+        ] {
+            let src = ts_one(line);
+            let got = mutants("tests/exploit.ts", &src, "RG09").unwrap();
+            assert!(got.iter().all(|m| !m.valid), "{line}: {got:?}");
+            assert!(
+                got.iter().any(|m| m.reason.is_some()),
+                "{line}: refused with a reason: {got:?}"
+            );
+        }
+        // A property matcher compares nothing: there is nothing to rewrite.
+        assert!(valid_source(&ts_one("expect(x).to.be.true;")).is_none());
+        assert!(valid_source(&ts_one("expect(x).to.be.greaterThan(y);")).is_none());
+    }
+
+    #[test]
+    fn rg09_keeps_node_assert_forms() {
+        let got = valid_source(&ts_one("assert.equal(a, b, \"m\");")).unwrap();
+        assert!(got.contains("assert.equal(a, a, \"m\");"), "{got}");
+        let got = valid_source(&ts_one("assert.strictEqual(a.toString(), \"5\");")).unwrap();
+        assert!(
+            got.contains("assert.strictEqual(a.toString(), a.toString());"),
+            "{got}"
+        );
+    }
+
+    #[test]
+    fn equality_operands_are_located_in_the_source_text() {
+        let call = "expect(f(a, b), \"m, n\").to.equal(g(c, d))";
+        let o = equality_operands(call).unwrap();
+        assert_eq!(&call[o.subject.0..o.subject.1], "f(a, b)");
+        assert_eq!(&call[o.target.0..o.target.1], "g(c, d)");
+        assert!(matches!(
+            equality_operands("expect(a).to.not.equal(b)"),
+            Err(Refusal::Negated(_))
+        ));
+        assert!(matches!(
+            equality_operands("assert_ne!(a, b)"),
+            Err(Refusal::Negated(_))
+        ));
+        assert!(matches!(
+            equality_operands("expect(a).to.equal(b).foo()"),
+            Err(Refusal::Unlocatable(_))
+        ));
+        assert!(matches!(
+            equality_operands("assert!(a == b)"),
+            Err(Refusal::NotEquality)
+        ));
+    }
+
+    // ---- RG10 operator: the replaced read is the one the claim reads ----
+
+    const RG10_TS: &str = "import * as anchor from \"@coral-xyz/anchor\";\nimport { Connection, PublicKey } from \"@solana/web3.js\";\nit(\"drains\", async () => {\n  const victim = new PublicKey(\"Vault111111111111111111111111111111111111111\");\n  const connection = new Connection(\"http://localhost:8899\");\n  let before = await connection.getBalance(victim);\n  await program.methods.drain().rpc();\n  const after = await connection.getBalance(victim);\n  assert(after > before);\n});\n";
+
+    #[test]
+    fn rg10_replaces_a_read_bound_once() {
+        let got = mutants("tests/exploit.ts", RG10_TS, "RG10").unwrap();
+        let ok = got.iter().find(|m| m.valid).expect("a valid mutant");
+        assert!(
+            source_of(ok).contains("let before = await 0;"),
+            "{}",
+            source_of(ok)
+        );
+    }
+
+    #[test]
+    fn rg10_refuses_a_name_that_is_rebound() {
+        let rebound = RG10_TS.replace(
+            "  assert(after > before);",
+            "  before = await connection.getBalance(victim);\n  assert(after > before);",
+        );
+        let got = mutants("tests/exploit.ts", &rebound, "RG10").unwrap();
+        assert!(got.iter().all(|m| !m.valid), "{got:?}");
+        assert!(
+            got.iter()
+                .any(|m| m.reason.as_deref().unwrap_or("").contains("bound 2 times")),
+            "{got:?}"
+        );
     }
 }

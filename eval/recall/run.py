@@ -10,8 +10,15 @@ measured binary, so the number is not the generator measuring itself.
 Usage:
   run.py --binary BIN --out results.json --md results.md [--split tuning|held-out|all]
   run.py --binary BIN --out results.json --md results.md --check
+  run.py ... --sample sample.jsonl     # gate: every miss needs a verdict
 
 `--check` regenerates both files and fails on any difference.
+
+R4 amendment (see `AMENDMENT-R4-2026-12-02.md`): every miss is recorded in the
+results with its source, test and line; the corpus filter drops any path
+component that starts with `_legacy` or contains `disabled`; and with
+`--sample` a number is reported only when every miss has a verdict in the
+hand-read sample (exit status 3 otherwise).
 """
 
 from __future__ import annotations
@@ -46,15 +53,28 @@ def corpus_dirs(lang: str) -> list[Path]:
     return out
 
 
+def excluded(parts: tuple[str, ...]) -> bool:
+    """Whether a path (relative to its corpus root) is not a PoC source.
+
+    R4: a component that starts with `_legacy` or contains `disabled` marks
+    retired or switched-off tests (`_legacy_v12_disabled/`), not PoCs. The
+    first version of this filter compared `_legacy` as an exact name.
+    """
+    return any(
+        part in ("node_modules", "target")
+        or part.startswith("_legacy")
+        or "disabled" in part.lower()
+        for part in parts
+    )
+
+
 def sources(lang: str) -> list[tuple[str, Path]]:
     out: list[tuple[str, Path]] = []
     for d in corpus_dirs(lang):
         for suffix in SUFFIX[lang]:
             for p in d.rglob(f"*{suffix}"):
                 if (
-                    "node_modules" in p.parts
-                    or "target" in p.parts
-                    or "_legacy" in p.parts
+                    excluded(p.relative_to(d).parts)
                     or p.name.endswith(".d.ts")
                     or p.stat().st_size > 200_000
                 ):
@@ -130,30 +150,92 @@ def wilson(k: int, n: int) -> list[float] | None:
     return [max(0.0, centre - half), min(1.0, centre + half)]
 
 
+def write_exact(path: Path, text: str) -> None:
+    """Write `text` byte for byte. `Path.write_text` translates `\\n` to
+    `\\r\\n` on Windows, which turns a CRLF source into `\\r\\r\\n` and made
+    the same mutant behave differently on Windows and Linux (R4 finding)."""
+    with open(path, "w", encoding="utf-8", errors="surrogateescape", newline="") as fh:
+        fh.write(text)
+
+
+def read_exact(path: Path) -> str:
+    with open(path, encoding="utf-8", errors="surrogateescape", newline="") as fh:
+        return fh.read()
+
+
+def sha(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()
+
+
 def measure(generator: str, binary: str, split: str, tmp: Path, max_files: int) -> dict:
     cells: dict[str, dict[str, dict]] = {}
+    misses: list[dict] = []
+    counts = {}
+    for lang in LANGS:
+        found = sources(lang)
+        counts[lang] = {"eligible_sources": len(found), "scanned": min(len(found), max_files)}
     for rule in RULES:
         for lang in LANGS:
             detected = valid = 0
+            scope: dict[str, int] = {}
             for source_id, path in sources(lang)[:max_files]:
                 if split != "all" and split_of(source_id) != split:
                     continue
                 for i, mutant in enumerate(mutants(generator, path, rule)):
+                    if mutant.get("operator") == "scope":
+                        # A test the tool does not read: never edited, counted
+                        # so the denominator's boundary is visible.
+                        reason = mutant.get("reason") or ""
+                        scope[reason] = scope.get(reason, 0) + 1
+                        continue
                     if not mutant.get("valid") or not mutant.get("source"):
                         continue
                     valid += 1
                     out = tmp / f"{rule}-{lang}-{valid}-{i}{path.suffix}"
-                    out.write_text(mutant["source"], encoding="utf-8", errors="surrogateescape")
+                    write_exact(out, mutant["source"])
                     report = check(binary, out)
                     if any(f.get("rule") == rule for f in report.get("findings", [])):
                         detected += 1
+                    else:
+                        misses.append(
+                            {
+                                "rule": rule,
+                                "language": lang,
+                                "source": source_id,
+                                "split": split_of(source_id),
+                                "test": mutant.get("test", ""),
+                                "line": mutant.get("line", 0),
+                                "mutant_sha256": sha(mutant["source"]),
+                            }
+                        )
             cells.setdefault(rule, {})[lang] = {
                 "detected": detected,
                 "valid": valid,
                 "interval": wilson(detected, valid) if valid >= 10 else None,
+                "tests_not_read": dict(sorted(scope.items())),
             }
             print(f"{rule} {lang}: {detected}/{valid}", file=sys.stderr)
-    return {"seed": SEED, "split": split, "cells": cells}
+    return {
+        "seed": SEED,
+        "split": split,
+        "sources": counts,
+        "cells": cells,
+        "misses": misses,
+    }
+
+
+def unverified(misses: list[dict], sample: Path) -> list[dict]:
+    """Misses with no verdict in the hand-read sample."""
+    verdicts = set()
+    for line in sample.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        row = json.loads(line)
+        if row.get("verdict"):
+            verdicts.add((row["rule"], row["source"], row["mutant_sha256"]))
+    return [
+        m for m in misses if (m["rule"], m["source"], m["mutant_sha256"]) not in verdicts
+    ]
 
 
 def markdown(result: dict) -> str:
@@ -180,6 +262,30 @@ def markdown(result: dict) -> str:
             lines.append(
                 f"| {rule} | {lang} | {cell['detected']}/{cell['valid']} | {shown} |"
             )
+    sources = result.get("sources")
+    if sources:
+        lines += ["", "Sources (after the R4 corpus filter): " + ", ".join(
+            f"{lang} {c['scanned']} scanned of {c['eligible_sources']} eligible"
+            for lang, c in sources.items()
+        ) + "."]
+    not_read: dict[str, int] = {}
+    for rule in RULES:
+        for lang in LANGS:
+            cell = result["cells"].get(rule, {}).get(lang) or {}
+            if rule == "RG09":
+                for reason, n in (cell.get("tests_not_read") or {}).items():
+                    not_read[f"{lang}: {reason}"] = n
+    if not_read:
+        lines += ["", "Tests the tool does not read (never edited; RG09 scan, counted once per source scanned):"]
+        lines += [f"- {k}: {v}" for k, v in sorted(not_read.items())]
+    misses = result.get("misses")
+    if misses is not None:
+        lines += ["", f"Misses recorded: {len(misses)}."]
+        for m in misses:
+            lines.append(
+                f"- {m['rule']} {m['language']} `{m['source']}` ({m['split']}) "
+                f"test `{m['test']}` line {m['line']}"
+            )
     lines += [
         "",
         "Reproduce with `python eval/recall/run.py --binary <binary> --out ... --md ...`.",
@@ -199,6 +305,7 @@ def main() -> int:
     ap.add_argument("--split", choices=("tuning", "held-out", "all"), default="all")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--max-files", type=int, default=150)
+    ap.add_argument("--sample", help="hand-read sample; every miss needs a verdict in it")
     args = ap.parse_args()
 
     import tempfile
@@ -207,15 +314,28 @@ def main() -> int:
         result = measure(args.generator or args.binary, args.binary, args.split, Path(tmp), args.max_files)
     out = json.dumps(result, indent=2, sort_keys=True) + "\n"
     md = markdown(result)
+    if args.sample:
+        missing = unverified(result["misses"], Path(args.sample))
+        if missing:
+            for m in missing:
+                print(
+                    f"no verdict for miss: {m['rule']} {m['source']} line {m['line']}",
+                    file=sys.stderr,
+                )
+            print(
+                f"{len(missing)} miss(es) have no verdict: the numbers are not reportable",
+                file=sys.stderr,
+            )
+            return 3
     if args.check:
         ok = True
         for path, want in ((Path(args.out), out), (Path(args.md), md)):
-            if not path.exists() or path.read_text(encoding="utf-8") != want:
+            if not path.exists() or read_exact(path) != want:
                 print(f"stale: {path}", file=sys.stderr)
                 ok = False
         return 0 if ok else 1
-    Path(args.out).write_text(out, encoding="utf-8")
-    Path(args.md).write_text(md, encoding="utf-8")
+    write_exact(Path(args.out), out)
+    write_exact(Path(args.md), md)
     print(f"wrote {args.out} and {args.md}", file=sys.stderr)
     return 0
 
