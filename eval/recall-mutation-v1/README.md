@@ -1,5 +1,23 @@
 # recall-mutation-v1
 
+## Corrections (v2) — 2026-12-02
+
+Added after the v2 review of the M1 run. The rest of this file is kept as the
+historical record; these corrections supersede its claims.
+
+- **This is a synthetic regression suite, not a recall measurement.** The 14
+  cases were written for this harness. They were not sampled from real PoCs
+  and were not generated from them, so `14/14` says that the harness and the
+  rules agree on 14 cases the rules were written against. It is not an estimate
+  of recall on unseen PoCs.
+- **Every split label is in-sample.** The tuning/held-out assignment was
+  computed from a seed, but all 14 cases were authored and executed in one
+  pass and no rule code changed as a result, so neither half was held out.
+  The word "held-out" is withdrawn from every row of `results.md`; do not cite
+  those rows as held-out numbers.
+- Keep this harness as a regression suite (renamed and labelled as such in
+  `eval/v2/`); the v2 recall measurement generates mutants from real PoCs.
+
 Mutation-recall harness. Each case is a **sound base** PoC and the same PoC
 with exactly one defect injected. Validity = the base raised no finding for the
 targeted rule (checked, not assumed); the mutant differs from the base only by
