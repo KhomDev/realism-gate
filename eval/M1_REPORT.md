@@ -4,9 +4,9 @@ Written 2026-12-01 by the implementing agent. This is the end-of-run report the
 brief asks for. It states what was done, what was measured and, plainly, what
 was not.
 
-Base: `main` at `a903ab0`. Two PRs merged. Phase 2 was executed **in-sample
-only**; no held-out slice was opened, and the pre-registration records that as
-an amendment.
+Base: `main` at `a903ab0`. Three PRs merged, plus the D2 fix PR. Phase 2 was
+executed **in-sample only**; no held-out slice was opened, and the
+pre-registration records that as an amendment.
 
 ## 1. PRs
 
@@ -15,6 +15,7 @@ an amendment.
 | [#66](https://github.com/KhomDev/realism-gate/pull/66) | `m1/abis-alias-rg02` | `fix(model): report RG02 for a privileged prank aliased through abi.encode/decode` | `68e907a` (rebase) | A privileged prank reached through `abi.encode`/`abi.decode` did not fire RG02 (D1) | the un-ignored adversarial case; an `rg-model` unit test; the 7-relation `tests/metamorphic.rs` |
 | [#67](https://github.com/KhomDev/realism-gate/pull/67) | `m1/reports` | `docs(eval): M1 preregistration and Phase 1 / final reports` | `c4ef4d7` (rebase) | — (docs) | — |
 | [#68](https://github.com/KhomDev/realism-gate/pull/68) | `m1/phase2` | `eval(m1): mutation recall, corpus runs and invariance (in-sample)` | `a87d796`, `6763f62` (rebase) | — (eval + reports) | the three harnesses; 14 mutation cases |
+| D2 fix | `m1/d2-helper-prank` | `fix(rules): report RG02 for a privileged prank inside a same-file helper contract` | `597012a` | D2 | the un-ignored helper-contract adversarial case; eval results refreshed |
 
 All checks passed before each merge. No version bump, tag, release or `v1`
 move was made.
@@ -24,22 +25,24 @@ move was made.
 | # | Class | How found | Status |
 |---|---|---|---|
 | D1 | (c) false negative | Existing `#[ignore]`d adversarial case | fixed in #66 |
-| D2 | (c) false negative | Existing `#[ignore]`d adversarial case | **not fixed** — maintainer decision |
+| D2 | (c) false negative | Existing `#[ignore]`d adversarial case | **fixed** in `597012a` |
 
 D1: `address who = abi.decode(abi.encode(admin), (address)); vm.prank(who);`
 only raised RG08. `rg_model::identity::privileged_depth` now peels
 `abi.encode(x)`, `abi.encodePacked(x)` and `abi.decode(x, (T))` before following
 the alias; multi-value calls are untouched. Golden manifest byte-identical.
 
-D2: a privileged prank inside a separately deployed helper contract is not
-traced, because the trace "must never follow external contracts' code"
-(`ARCHITECTURE.md`). See §5.
+D2: a privileged prank inside a function of a contract the PoC defines in its
+own file (`op.act()` → `vm.prank(owner)`) only raised RG08. RG02 now reads that
+function's body (and same-contract calls) for a privileged sender switch, and
+reports it at the prank's line. Only RG02 changes; imported dependencies are
+still never followed. Golden byte-identical, corpus counts unchanged.
 
 ## 3. Numbers
 
 Every number is **in-sample** unless the row says corpus counts. None is
 precision. The binary is the frozen Windows GNU release, sha256
-`b0daf17ff6686ed9b3485b8eff1b901c4feb0fcbb8f65c26282bbad300f92a8e`.
+`e404377fde9256c99cc0e27291a15f8af5ca90c55e5ddb78874c2a9011620e8a`.
 
 ### 3.1 Mutation recall (in-sample, synthetic)
 
@@ -85,9 +88,21 @@ Reproduce: `python eval/invariance-v1/run.py <binary> eval/invariance-v1/results
 | Measure | Value | Command |
 |---|---|---|
 | `tests/metamorphic.rs` over every bad fixture | 7/7 hold | `cargo test --test metamorphic` |
-| Adversarial | 17 passed, 1 ignored (D2) | `cargo test --test adversarial` |
+| Adversarial | 18 passed, 0 ignored | `cargo test --test adversarial` |
 | Golden | 2/2 byte-identical | `cargo test --test golden` |
 | Full local matrix | exit 0 | `cargo test --locked` |
+
+### 3.5 Outcome study (private, model-labelled)
+
+Pre-registered privately, then run on the 37 exact-linked rejection rows that
+have a PoC: **22 readable, 15 unreadable** standalone (support contracts or
+missing context). Of the readable rows, **21/22 raised a finding** (Wilson 95%
+`[0.782, 0.992]`). On the 7 (row, class) pairs whose rejection text names a
+PoC defect a rule claims to cover, the rule fired **3/7** (Wilson
+`[0.158, 0.750]`), so the tool was silent on 4. Rows by rule: RG08 19, RG02 15,
+RG18 13, RG05 3, RG10 2. The mapping is a keyword heuristic (**model labels**),
+the set is title-matched, and the contrast group was not built. Per-row output
+stays in the private directory; only these aggregates are reported.
 
 ## 4. Corpora
 
@@ -100,15 +115,16 @@ was run with an equivalent Python driver and verified `ALL OK`.
 
 ## 5. Open maintainer decisions
 
-1. **D2, helper-contract RG02.** For: it hides the exploit the same way the ABI
-   case did. Against: the trace's architecture boundary forbids following an
-   external contract's body.
+1. **D2 is resolved** (`597012a`): RG02 reads a same-file helper contract's
+   body; imported dependencies are still not followed.
 2. **The recorded 1.5.x decisions were not touched:** RG04's `fund_*` narrowing,
    and RG01/RG03 firing under `tests/f1_binding.rs`.
-3. **2.4 go/no-go.** The feasibility probe (private) found 2 exact and 29
-   probable ledger-to-PoC links of 124, below the ~30-exact threshold. Do not
-   run the outcome study without a source that maps a ledger row to a report id
-   or path.
+3. **2.4 go/no-go.** A deeper read-only pass over the archives (report titles,
+   headings and content, plus engagement reports, with a protocol-affinity
+   guard) links **59 ledger rows exactly**, 27 probably and 38 not at all (of
+   124); **37 of the exact links have at least one PoC file**. The pilot that
+   followed is §3.5: 15 of the 37 PoCs are unreadable standalone, so the
+   readable set is 22, not 37.
 
 ## 6. What was not done or could not be verified
 
@@ -121,7 +137,9 @@ was run with an equivalent Python driver and verified `ALL OK`.
 - **No precision measurement.** The e2e numbers are counts; no flag was
   labelled, so there is no precision or recall-on-real-outcomes number.
 - **Peak RSS and run time are host-specific** and vary with psutil sampling.
-- **The private outcome study was not run** (feasibility below threshold).
+- **The outcome study is a pilot only** (§3.5): 15 of 37 PoCs are unreadable
+  standalone, the label mapping is a keyword heuristic, and no contrast group
+  was built, so no FAR or lift is computed.
 - **The fuzz seed corpus was not extended.**
 - The D1 fix is proven on the adversarial fixture and a unit test, not on a
   corpus.
