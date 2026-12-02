@@ -197,6 +197,18 @@ Run from a clean checkout of `main`.
    The Directory plugin versions in `plugin-directory/.claude-plugin/plugin.json`
    and the `realism-gate-lite` marketplace entry move in the same commit;
    `tests/plugin_directory.rs` fails if they disagree with the crate.
+   **Bump every crate whose source changed.** The root version is not enough:
+   each workspace crate that is published separately carries its own version,
+   and a changed crate that keeps its old number leaves crates.io serving the
+   old source under that number (`rg-frontend-rust` stayed at 1.5.0 through the
+   `syn` 3 change, found in R4). Run the check and bump what it names, in the
+   crate's `Cargo.toml` and in the `[workspace.dependencies]` entry in the root
+   `Cargo.toml`:
+   ```bash
+   scripts/check-crate-versions.sh   # compares against the newest v* tag
+   ```
+   It exits 1 and lists each crate whose `src/`, `build.rs` or dependency lines
+   changed since the tag while its version did not. The dry run (below) repeats it.
 7. Add the changelog entry under the new version and move the `[Unreleased]`
    comparison link.
 8. If the README examples, the claims block or the golden card changed:

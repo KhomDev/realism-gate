@@ -39,6 +39,8 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # the crate-version check below diffs against the previous tag
 
       - name: Version (and, on a tag, that it matches Cargo.toml)
         id: version
@@ -55,6 +57,17 @@ jobs:
             exit 1
           fi
           echo "version $version (ref $REF_TYPE $REF_NAME)"
+
+      # Every workspace crate whose source changed since the previous release
+      # must carry a new version (see RELEASING.md, step 6).
+      - name: Crate versions are bumped
+        shell: bash
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -eu
+          base=$(git tag --list 'v[0-9]*' --sort=-v:refname | grep -vx "v$VERSION" | head -n1)
+          scripts/check-crate-versions.sh "$base"
 
       - name: Install toolchain
         run: rustup toolchain install "$RELEASE_RUST" --profile minimal --component clippy,rustfmt
