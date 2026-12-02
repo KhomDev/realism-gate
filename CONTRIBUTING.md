@@ -59,6 +59,13 @@ cargo test
 Test-suite measurements (line coverage and mutation status) are in
 [docs/test-quality.md](docs/test-quality.md). They are a snapshot, not a CI gate.
 
+A pull request that changes `crates/rg-model` or `crates/rg-rules` runs
+`cargo mutants --in-diff` on the changed lines (`mutants.yml`), and a mutant
+that no test kills fails the job. Either add the missing test or, when the
+mutant is genuinely equivalent, exclude it in `.cargo/mutants.toml` with a
+comment that says why. The weekly run in the same workflow is a measurement,
+not a gate.
+
 ## Before you open a pull request
 
 ```bash

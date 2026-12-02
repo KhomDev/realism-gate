@@ -14,6 +14,26 @@ is in [docs/threat-model.md](docs/threat-model.md).
 
 The MCP server does not expose `verify-fix` (`src/mcp.rs:49`, two tools only).
 
+## The policy-file check
+
+`--declaration` and `--config` are the repository's policy only when they live
+outside the repository's tree; a checkout must not be able to silence a
+finding, lower a severity, or declare its own attacker and victim. The check
+canonicalizes both the policy path and the repository root before comparing
+them, so a symlink or a Windows junction that points into the checkout, a
+`..` segment, and a different letter case on a case-insensitive file system
+all resolve to the same file and are refused. Case is ignored only when the
+file system holding the checkout is probed to be case-insensitive, not
+because the platform is Windows: a case-sensitive APFS volume on macOS behaves
+like Linux. A policy path that does not exist is resolved through its deepest
+existing ancestor, so the containment answer is about the file the read would
+reach; the read then fails rather than applying a policy from inside the tree.
+
+The check and the later read are separate system calls. An operator who can
+replace the policy path with a symlink between them (same-user write access to
+that path) can change which file is read; that is a local race on the
+operator's own file, not a bypass a repository under review controls.
+
 `check` never builds, compiles or runs the PoC. It does run `git` as above, so
 a repository under review can influence `git` output. Whether a repository's
 own `.git/config` can make `git` execute code was tested. One case was

@@ -6,6 +6,11 @@ name: mutants
 on:
   schedule:
     - cron: "17 4 * * 1"
+  pull_request:
+    paths:
+      - "crates/rg-model/**"
+      - "crates/rg-rules/**"
+      - ".github/workflows/mutants.yml"
   workflow_dispatch:
     inputs:
       files:
@@ -24,6 +29,42 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # A pull request that changes the model or the rules may not leave a mutant
+  # of the changed lines alive without a justification. A genuinely
+  # equivalent mutant is excluded in `.cargo/mutants.toml` with a comment
+  # saying why; excluding it there is the justification. This job is the gate
+  # the weekly run below is not.
+  mutants-in-diff:
+    name: mutants (in diff)
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Install toolchain
+        run: rustup toolchain install stable --profile minimal
+
+      - name: Install cargo-mutants
+        uses: taiki-e/install-action@cdd500fcb345d29dabc5617aab1edf24d5211116 # cargo-mutants tag
+        with:
+          tool: cargo-mutants
+
+      - name: Mutate only the changed lines
+        shell: bash
+        run: |
+          set -eu
+          base='${{ github.event.pull_request.base.sha }}'
+          git diff "$base" HEAD -- crates/rg-model crates/rg-rules > "$RUNNER_TEMP/changes.diff"
+          if [ ! -s "$RUNNER_TEMP/changes.diff" ]; then
+            echo "no model or rule source changed"
+            exit 0
+          fi
+          cargo mutants --in-diff "$RUNNER_TEMP/changes.diff" \
+            --test-workspace=true -j 4 --timeout 300
+
   mutants:
     name: cargo-mutants
     runs-on: ubuntu-latest

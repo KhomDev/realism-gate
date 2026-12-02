@@ -896,29 +896,128 @@ fn policy_root(cwd: &Path) -> PathBuf {
 }
 
 fn is_inside(path: &Path, root: &Path) -> bool {
-    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    let root = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
+    let path = resolve_path(path);
+    let root = resolve_path(root);
     starts_with_path(&path, &root)
 }
 
-/// Whether `path` is `root` or lies under it. On Windows the comparison is
-/// case-insensitive: the path of the checkout comes from `git rev-parse
-/// --show-toplevel` in the on-disk casing, while the process's current
-/// directory can be spelled differently, and `Path::starts_with` is
-/// case-sensitive. Without this, a `--declaration` or `--config` file inside
-/// the repo was accepted whenever the two spellings differed — the check could
-/// be bypassed by changing the case of the path used to enter the checkout.
-#[cfg(windows)]
-fn starts_with_path(path: &Path, root: &Path) -> bool {
-    let normal = |p: &Path| p.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
-    let path = normal(path);
-    let root = normal(root).trim_end_matches('\\').to_string();
-    path == root || path.starts_with(&format!("{root}\\"))
+/// Canonicalizes as much of `path` as exists: symlinks and Windows junctions
+/// are resolved and `.`/`..` segments removed. A tail that does not exist yet
+/// is appended to the deepest existing ancestor, because the read of a missing
+/// file will fail anyway and the containment answer must be about the file the
+/// read would reach.
+fn resolve_path(path: &Path) -> PathBuf {
+    if let Ok(canonical) = std::fs::canonicalize(path) {
+        return canonical;
+    }
+    let mut existing = path.to_path_buf();
+    let mut tail: Vec<std::ffi::OsString> = Vec::new();
+    while let (Some(name), Some(parent)) = (existing.file_name(), existing.parent()) {
+        tail.push(name.to_os_string());
+        existing = parent.to_path_buf();
+        if let Ok(mut canonical) = std::fs::canonicalize(&existing) {
+            for part in tail.iter().rev() {
+                canonical.push(part);
+            }
+            return lexical_clean(&canonical);
+        }
+    }
+    std::path::absolute(path)
+        .map(|absolute| lexical_clean(&absolute))
+        .unwrap_or_else(|_| path.to_path_buf())
 }
 
-#[cfg(not(windows))]
+/// Removes `.` and resolves `..` without touching the file system.
+fn lexical_clean(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if !out.pop() {
+                    out.push("..");
+                }
+            }
+            other => out.push(other.as_os_str()),
+        }
+    }
+    out
+}
+
+/// Whether `path` is `root` or lies under it.
+///
+/// The comparison has to survive more than spelling. A path can reach the
+/// repo through a symlink or a Windows junction, through `..`, or through a
+/// different case on a case-insensitive file system (Windows, and macOS by
+/// default). `is_inside` canonicalizes both sides first. Case is ignored
+/// exactly when the file system holding `root` is probed to be
+/// case-insensitive: probing beats `cfg`, because a macOS checkout can sit on
+/// either an APFS volume (insensitive by default) or a case-sensitive one, and
+/// Linux can mount a case-insensitive filesystem.
 fn starts_with_path(path: &Path, root: &Path) -> bool {
-    path.starts_with(root)
+    if !fs_is_case_insensitive(root) {
+        return path.starts_with(root);
+    }
+    let path: Vec<_> = path.components().collect();
+    let root: Vec<_> = root.components().collect();
+    path.len() >= root.len()
+        && path.iter().zip(&root).all(|(a, b)| {
+            a.as_os_str().to_string_lossy().to_lowercase()
+                == b.as_os_str().to_string_lossy().to_lowercase()
+        })
+}
+
+/// Whether the file system holding `root` compares names case-insensitively.
+///
+/// Probes by flipping one ASCII letter in the deepest component of `root` (or
+/// of an ancestor) that has one, and asking whether the flipped spelling names
+/// the same entry. A missing answer means case-sensitive; an error means the
+/// question cannot be answered, and the safe answer is "insensitive": a false
+/// "inside" refuses a policy file, while a false "outside" is the bypass.
+fn fs_is_case_insensitive(root: &Path) -> bool {
+    for ancestor in root.ancestors() {
+        // A component that does not exist proves nothing about the file
+        // system; the caller may be asking about a path that is about to be
+        // read (and whose read will fail). Probe only an entry that is there.
+        if std::fs::symlink_metadata(ancestor).is_err() {
+            continue;
+        }
+        let Some(name) = ancestor.file_name().and_then(|name| name.to_str()) else {
+            continue;
+        };
+        let Some(flipped) = flip_ascii_case(name) else {
+            continue;
+        };
+        return match std::fs::symlink_metadata(ancestor.with_file_name(flipped)) {
+            Ok(_) => true,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            Err(_) => true,
+        };
+    }
+    true
+}
+
+/// `name` with the first ASCII letter's case flipped, or `None` when it has no
+/// ASCII letter.
+fn flip_ascii_case(name: &str) -> Option<String> {
+    let mut flipped = false;
+    let out: String = name
+        .chars()
+        .map(|c| {
+            if !flipped && c.is_ascii_alphabetic() {
+                flipped = true;
+                if c.is_ascii_lowercase() {
+                    c.to_ascii_uppercase()
+                } else {
+                    c.to_ascii_lowercase()
+                }
+            } else {
+                c
+            }
+        })
+        .collect();
+    flipped.then_some(out)
 }
 
 fn ensure_outside(path: &Path, root: &Path, flag: &str) -> Result<(), String> {
@@ -1131,8 +1230,17 @@ mod load_tests {
 
 #[cfg(test)]
 mod policy_path_tests {
-    use super::is_inside;
-    use std::path::Path;
+    use super::{flip_ascii_case, fs_is_case_insensitive, is_inside};
+    use std::path::{Path, PathBuf};
+
+    /// A checkout directory with a policy file in it.
+    fn repo_tree() -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("Repo");
+        std::fs::create_dir_all(root.join("tests")).unwrap();
+        std::fs::write(root.join("policy.yaml"), "version: 1\n").unwrap();
+        (dir, root)
+    }
 
     #[test]
     fn a_repo_path_is_inside_whatever_the_casing() {
@@ -1168,5 +1276,86 @@ mod policy_path_tests {
             Path::new("/srv/example/repo-x/policy.yaml"),
             Path::new("/srv/example/repo")
         ));
+    }
+
+    #[test]
+    fn dotdot_segments_are_resolved_before_the_comparison() {
+        let (_dir, root) = repo_tree();
+        assert!(is_inside(
+            &root.join("tests").join("..").join("policy.yaml"),
+            &root
+        ));
+        assert!(!is_inside(&root.join("..").join("policy.yaml"), &root));
+    }
+
+    #[test]
+    fn a_sibling_directory_that_shares_a_prefix_is_outside() {
+        let (dir, root) = repo_tree();
+        let sibling = dir.path().join("RepoX");
+        std::fs::create_dir_all(&sibling).unwrap();
+        std::fs::write(sibling.join("policy.yaml"), "version: 1\n").unwrap();
+        assert!(!is_inside(&sibling.join("policy.yaml"), &root));
+    }
+
+    #[test]
+    fn casing_is_ignored_exactly_when_the_file_system_ignores_it() {
+        let (_dir, root) = repo_tree();
+        let flipped_name = flip_ascii_case("policy.yaml").unwrap();
+        let flipped = root.join(&flipped_name);
+        assert_eq!(
+            is_inside(&flipped, &root),
+            fs_is_case_insensitive(&root),
+            "the comparison must follow the file system, not cfg"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_from_outside_into_the_repo_is_inside() {
+        let (dir, root) = repo_tree();
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        let link = outside.join("policy.yaml");
+        std::os::unix::fs::symlink(root.join("policy.yaml"), &link).unwrap();
+        assert!(is_inside(&link, &root));
+        let link_dir = outside.join("checkout");
+        std::os::unix::fs::symlink(&root, &link_dir).unwrap();
+        assert!(is_inside(&link_dir.join("policy.yaml"), &root));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_symlink_from_outside_into_the_repo_is_inside() {
+        let (dir, root) = repo_tree();
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        let link = outside.join("policy.yaml");
+        // File symlinks need Developer Mode or elevation on Windows; when the
+        // host refuses, the junction test below still covers the shape.
+        if std::os::windows::fs::symlink_file(root.join("policy.yaml"), &link).is_err() {
+            return;
+        }
+        assert!(is_inside(&link, &root));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_from_outside_into_the_repo_is_inside() {
+        let (dir, root) = repo_tree();
+        let outside = dir.path().join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        let junction = outside.join("checkout");
+        let made = std::process::Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(&junction)
+            .arg(&root)
+            .output()
+            .is_ok_and(|out| out.status.success());
+        if !made {
+            return;
+        }
+        assert!(is_inside(&junction.join("policy.yaml"), &root));
     }
 }

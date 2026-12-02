@@ -6,6 +6,25 @@ All notable changes to this project are recorded here. The format follows
 output (schema 1) is the stable interface; the library API and the text output
 may change in any minor release.
 
+## [Unreleased]
+
+### Fixed
+
+- **The policy-file containment check resolves symlinks, junctions and `..`,
+  and probes the file system for case sensitivity.** `--declaration` and
+  `--config` must live outside the tree under review. The check compared
+  absolute spellings, so a symlink or Windows junction from outside the
+  checkout into it, or a `..` segment, could name a policy file inside the
+  repository and have it applied; on macOS, where APFS is case-insensitive by
+  default, a differently-cased path was treated as outside too. Both paths are
+  now canonicalized (symlinks and junctions resolved, `.`/`..` removed) before
+  the comparison, and case is ignored exactly when the file system holding the
+  checkout is probed to be case-insensitive. Covered by the filesystem tests
+  in `policy_path_tests` (`src/cli.rs`): a symlink file and directory from
+  outside into the repo, a Windows junction, `..` in both directions, a
+  sibling with the same prefix, and a casing variant checked against the
+  probe. `SECURITY.md` now states the threat model of the check.
+
 ## [1.5.7] - 2026-12-02
 
 ### Fixed
