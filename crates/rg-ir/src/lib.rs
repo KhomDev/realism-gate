@@ -67,11 +67,60 @@ pub fn snippet(text: &str, max: usize) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::snippet;
+    use super::{snippet, words};
 
     #[test]
     fn snippets_are_single_line_and_bounded() {
         assert_eq!(snippet("a(\n   b,\n   c)", 80), "a( b, c)");
         assert_eq!(snippet("abcdef", 4), "abc…");
+    }
+
+    fn split(name: &str) -> String {
+        words(name).join(" ")
+    }
+
+    #[test]
+    fn words_splits_camel_case() {
+        assert_eq!(split("getRoleMember"), "get role member");
+        assert_eq!(split("isSecureNow"), "is secure now");
+        // One-character parts exercise the neighbouring-character lookups.
+        assert_eq!(split("aB"), "a b");
+        assert_eq!(split("a1"), "a");
+        assert_eq!(split("1a"), "a");
+    }
+
+    #[test]
+    fn words_splits_acronyms_before_a_capitalised_word() {
+        assert_eq!(split("USDCWhale"), "usdc whale");
+        assert_eq!(split("getURLValue"), "get url value");
+        assert_eq!(split("ABCDef"), "abc def");
+        // A trailing acronym with no word after it is one word.
+        assert_eq!(split("fetchAPI"), "fetch api");
+        assert_eq!(split("URL"), "url");
+    }
+
+    #[test]
+    fn words_splits_digits_and_drops_them_from_the_end() {
+        assert_eq!(split("user1"), "user");
+        assert_eq!(split("a1b"), "a b");
+        assert_eq!(split("x9y9"), "x y");
+        assert_eq!(split("v2Pool"), "v pool");
+    }
+
+    #[test]
+    fn words_splits_separators_and_screaming_case() {
+        assert_eq!(split("ADMIN_ROLE"), "admin role");
+        assert_eq!(split("snake_case_name"), "snake case name");
+        assert_eq!(split("kebab-case"), "kebab case");
+        assert_eq!(split("a::b.c/d"), "a b c d");
+    }
+
+    #[test]
+    fn words_of_nothing_or_only_separators_is_empty() {
+        assert_eq!(words(""), Vec::<String>::new());
+        assert_eq!(words("___"), Vec::<String>::new());
+        assert_eq!(words("123"), Vec::<String>::new());
+        // A single character is still a word.
+        assert_eq!(words("A"), vec!["a".to_string()]);
     }
 }
