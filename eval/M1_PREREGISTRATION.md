@@ -9,10 +9,10 @@ amendment at the bottom, never a silent edit. This follows the style of
 
 | Field | Value |
 |---|---|
-| Tool commit | `68e907a` (merge of PR #66; rules frozen at this tree) |
+| Tool commit | `597012a` (D2 fix PR; rules frozen at this tree) |
 | Tool version | `1.5.6` (`Cargo.toml`; no bump in this round) |
 | Binary | `realism-gate.exe`, `cargo +1.95.0-x86_64-pc-windows-gnu build --release --locked` |
-| Binary SHA-256 | `b0daf17ff6686ed9b3485b8eff1b901c4feb0fcbb8f65c26282bbad300f92a8e` |
+| Binary SHA-256 | `e404377fde9256c99cc0e27291a15f8af5ca90c55e5ddb78874c2a9011620e8a` |
 | Rule code | **frozen** at that commit for every held-out run |
 
 The binary above is host-specific (Windows GNU linker); the release artefact is
@@ -160,12 +160,21 @@ a rule's meaning.
 
 | Field | Value |
 |---|---|
-| Frozen commit | `68e907a` |
-| Binary SHA-256 | `b0daf17ff6686ed9b3485b8eff1b901c4feb0fcbb8f65c26282bbad300f92a8e` |
+| Frozen commit | `597012a` |
+| Binary SHA-256 | `e404377fde9256c99cc0e27291a15f8af5ca90c55e5ddb78874c2a9011620e8a` |
 | Mutation seed | `rg-m1-mutation-2026-12-01` |
 | Opened held-out slices | none |
 
 ## Amendments
+
+### 2026-12-02 — D2 fixed; freeze moved to `597012a`
+
+The helper-contract RG02 false negative (D2) is fixed: RG02 reads a function of
+a contract the PoC defines in its own file, and only RG02 changes. The frozen
+commit and binary are moved to `597012a` / `e404377f…`; every §2-§4 number was
+re-run with that binary. The corpus counts are unchanged (658 / 665 / 64
+findings) and the golden manifest is byte-identical, so no result here moved.
+Still **in-sample**; no held-out slice was opened.
 
 ### 2026-12-01 — Phase 2 executed as in-sample only
 

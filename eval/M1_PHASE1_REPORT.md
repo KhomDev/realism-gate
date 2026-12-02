@@ -6,6 +6,10 @@ brief asks for ("After Phase 1: a short Phase 1 report before starting Phase
 
 Base: `main` at `a903ab0`. Work was done on branches from that commit.
 
+> **Update.** D2 (section 2) was fixed after this report in `597012a`: RG02 now
+> reads a same-file helper contract's body. The Phase 1 table below is left as
+> the Phase 1 snapshot; `eval/M1_REPORT.md` has the current state.
+
 ## 1. PRs
 
 | PR | Branch | Title | Status |
