@@ -614,16 +614,46 @@ pub fn is_setup_title(title: &str) -> bool {
         || (verb.starts_with("set") && rest.next().is_some_and(|w| w == "up"))
 }
 
+/// Words in a call name that say it configures the world.
+const CONFIG_WORDS: &[&str] = &[
+    "set",
+    "update",
+    "config",
+    "init",
+    "initialize",
+    "create",
+    "deploy",
+    "fund",
+];
+
+fn configures(name: &str) -> bool {
+    let low = name.to_ascii_lowercase();
+    CONFIG_WORDS.iter().any(|w| low.contains(w))
+}
+
 /// A test whose only transactions configure the world (an oracle or admin
 /// update) and whose body does not name an attacker is setup for the tests
 /// after it, even when its title does not lead with a setup verb.
+///
+/// "Only" is read from the program instructions the test sends: every
+/// `program.methods.<instruction>(..)` must configure. A test that calls
+/// `initialize` to build its own vault and then `deposit_insecure` is the
+/// exploit, not setup; the first version of this gate looked for any call
+/// with a configuring name and so skipped it (R4-2). A body with no
+/// instruction call of that shape keeps the old reading: any configuring
+/// call name.
 fn body_only_configures(body: &[Stmt]) -> bool {
     let mut text = String::new();
     let mut names = Vec::new();
+    let mut instructions = Vec::new();
     for s in body {
         match &s.kind {
-            StmtKind::Expr(e) | StmtKind::Return(Some(e)) => walk_body(e, &mut text, &mut names),
-            StmtKind::Decl { init: Some(e), .. } => walk_body(e, &mut text, &mut names),
+            StmtKind::Expr(e) | StmtKind::Return(Some(e)) => {
+                walk_body(e, &mut text, &mut names, &mut instructions)
+            }
+            StmtKind::Decl { init: Some(e), .. } => {
+                walk_body(e, &mut text, &mut names, &mut instructions)
+            }
             _ => {}
         }
     }
@@ -634,24 +664,13 @@ fn body_only_configures(body: &[Stmt]) -> bool {
     {
         return false;
     }
-    names.iter().any(|n| {
-        let low = n.to_ascii_lowercase();
-        [
-            "set",
-            "update",
-            "config",
-            "init",
-            "initialize",
-            "create",
-            "deploy",
-            "fund",
-        ]
-        .iter()
-        .any(|w| low.contains(w))
-    })
+    if !instructions.is_empty() {
+        return instructions.iter().all(|n| configures(n));
+    }
+    names.iter().any(|n| configures(n))
 }
 
-fn walk_body(e: &Expr, text: &mut String, names: &mut Vec<String>) {
+fn walk_body(e: &Expr, text: &mut String, names: &mut Vec<String>, instructions: &mut Vec<String>) {
     text.push_str(&e.text);
     text.push(' ');
     if let ExprKind::Call { callee, .. } = &e.kind {
@@ -662,12 +681,24 @@ fn walk_body(e: &Expr, text: &mut String, names: &mut Vec<String>) {
             }
             _ => String::new(),
         };
+        let is_instruction = match &callee.kind {
+            // `program.methods.initialize(..)` where `program` is a local.
+            ExprKind::Member(base, _) => {
+                matches!(&base.kind, ExprKind::Member(_, m) if m == "methods")
+            }
+            // `Program::methods::initialize(..)` where the receiver is a path.
+            ExprKind::Ident(p) => p.contains("::methods::"),
+            _ => false,
+        };
+        if is_instruction {
+            instructions.push(name.clone());
+        }
         if !name.is_empty() {
             names.push(name);
         }
     }
     for c in e.children() {
-        walk_body(c, text, names);
+        walk_body(c, text, names, instructions);
     }
 }
 
@@ -2065,6 +2096,55 @@ mod tests {
         let unit = parse_source("t.ts", &src).unwrap();
         assert_eq!(unit.errors.len(), 1, "{:?}", unit.errors);
         assert!(unit.errors[0].contains("line 4"), "{}", unit.errors[0]);
+    }
+
+    /// Whether the test called `name` is read as setup by the tests after it.
+    fn is_setup_for_later(f: &File, name: &str) -> bool {
+        let index = f
+            .functions
+            .iter()
+            .position(|x| x.test && x.name == name)
+            .expect("the test exists");
+        f.functions
+            .iter()
+            .any(|x| x.before.iter().any(|p| p.function == index && p.setup))
+    }
+
+    #[test]
+    fn a_test_that_initializes_and_then_attacks_is_not_setup() {
+        let f = parse(
+            r#"
+            describe("overflow", () => {
+              it("wraps the balance", async () => {
+                await program.methods.initialize(max).accounts({ vault }).rpc();
+                await program.methods.depositInsecure(one).accounts({ vault }).rpc();
+                expect(balance).to.equal(0);
+              });
+              it("rejects the overflow", async () => {
+                await program.methods.depositSecure(one).accounts({ vault }).rpc();
+              });
+            });
+            "#,
+        );
+        assert!(!is_setup_for_later(&f, "wraps the balance"));
+    }
+
+    #[test]
+    fn a_test_whose_every_instruction_configures_is_still_setup() {
+        let f = parse(
+            r#"
+            describe("overflow", () => {
+              it("wraps the balance", async () => {
+                await program.methods.initialize(max).accounts({ vault }).rpc();
+                await program.methods.setFee(one).accounts({ vault }).rpc();
+              });
+              it("rejects the overflow", async () => {
+                await program.methods.depositSecure(one).accounts({ vault }).rpc();
+              });
+            });
+            "#,
+        );
+        assert!(is_setup_for_later(&f, "wraps the balance"));
     }
 
     #[test]
