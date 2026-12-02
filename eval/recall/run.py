@@ -177,10 +177,17 @@ def measure(generator: str, binary: str, split: str, tmp: Path, max_files: int) 
     for rule in RULES:
         for lang in LANGS:
             detected = valid = 0
+            scope: dict[str, int] = {}
             for source_id, path in sources(lang)[:max_files]:
                 if split != "all" and split_of(source_id) != split:
                     continue
                 for i, mutant in enumerate(mutants(generator, path, rule)):
+                    if mutant.get("operator") == "scope":
+                        # A test the tool does not read: never edited, counted
+                        # so the denominator's boundary is visible.
+                        reason = mutant.get("reason") or ""
+                        scope[reason] = scope.get(reason, 0) + 1
+                        continue
                     if not mutant.get("valid") or not mutant.get("source"):
                         continue
                     valid += 1
@@ -205,6 +212,7 @@ def measure(generator: str, binary: str, split: str, tmp: Path, max_files: int) 
                 "detected": detected,
                 "valid": valid,
                 "interval": wilson(detected, valid) if valid >= 10 else None,
+                "tests_not_read": dict(sorted(scope.items())),
             }
             print(f"{rule} {lang}: {detected}/{valid}", file=sys.stderr)
     return {
@@ -260,6 +268,16 @@ def markdown(result: dict) -> str:
             f"{lang} {c['scanned']} scanned of {c['eligible_sources']} eligible"
             for lang, c in sources.items()
         ) + "."]
+    not_read: dict[str, int] = {}
+    for rule in RULES:
+        for lang in LANGS:
+            cell = result["cells"].get(rule, {}).get(lang) or {}
+            if rule == "RG09":
+                for reason, n in (cell.get("tests_not_read") or {}).items():
+                    not_read[f"{lang}: {reason}"] = n
+    if not_read:
+        lines += ["", "Tests the tool does not read (never edited; RG09 scan, counted once per source scanned):"]
+        lines += [f"- {k}: {v}" for k, v in sorted(not_read.items())]
     misses = result.get("misses")
     if misses is not None:
         lines += ["", f"Misses recorded: {len(misses)}."]

@@ -121,6 +121,9 @@ struct Facts {
     /// Every `(test, target)` assignment or declaration in a test body, so an
     /// operator can tell whether a name is bound once or rebound.
     assigns: Vec<(String, String)>,
+    /// Tests the rules do not read, with the reason. They are never edited;
+    /// each is reported as a refusal so a reader can count them.
+    skipped: Vec<(String, &'static str)>,
 }
 
 /// Every mutant the operators can produce for `rule` in one source.
@@ -158,6 +161,9 @@ pub fn mutants(path: &str, source: &str, rule: &'static str) -> Result<Vec<Mutan
                 "{rule} has no mutate operator yet: the documented cheats for it are not modelled"
             ));
         }
+    }
+    for (test, reason) in &facts.skipped {
+        out.push(refused(rule, "scope", test, 0, reason));
     }
     Ok(out)
 }
@@ -969,7 +975,9 @@ fn solana_facts(project: &Project, out: &mut Facts) {
             // an initialisation test later tests build on, or a test that
             // drives no harness. Editing it would count a deliberate silence
             // as a missed defect.
-            if !solana::is_checked_test(project, &scopes, &suite, test, &declared) {
+            let gate = solana::gate(project, &scopes, &suite, test, &declared);
+            if let Some(reason) = gate.reason() {
+                out.skipped.push((test.name.clone(), reason));
                 continue;
             }
             let tr = solana::trace::build(&scopes, suite.unit, test);

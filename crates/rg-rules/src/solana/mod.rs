@@ -118,24 +118,54 @@ pub fn check_test(
     Some(rules::check_test(&ctx))
 }
 
-/// Whether [`check_test`] runs the rules on `test` at all: it is not setup for
-/// the tests after it, and it drives a Solana harness or calls program code.
-/// A development harness that edits tests (`realism-gate mutate`) must only
-/// edit tests the rules read, or it counts a deliberate silence as a miss.
-pub fn is_checked_test(
+/// Whether [`check_test`] reads a test, and if not, why not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gate {
+    /// The rules run on this test.
+    Checked,
+    /// A later test builds on this one (a TypeScript test whose title or body
+    /// says it sets the world up): it is read as part of the tests after it.
+    SetupForLaterTests,
+    /// The test drives no Solana harness and calls no program code.
+    NoHarness,
+}
+
+impl Gate {
+    /// The reason a test is not read, in words, or `None` when it is.
+    pub fn reason(self) -> Option<&'static str> {
+        match self {
+            Gate::Checked => None,
+            Gate::SetupForLaterTests => {
+                Some("the tool reads this test as setup for the tests after it, not as a PoC")
+            }
+            Gate::NoHarness => {
+                Some("the test drives no Solana harness, so the tool does not read it")
+            }
+        }
+    }
+}
+
+/// Which gate [`check_test`] applies to `test`. A development harness that
+/// edits tests (`realism-gate mutate`) must only edit tests the rules read, or
+/// it counts a deliberate silence as a missed defect.
+pub fn gate(
     project: &Project,
     scopes: &trace::Scopes<'_>,
     suite: &Suite<'_>,
     test: &ir::Function,
     declared: &Declared,
-) -> bool {
+) -> Gate {
     if is_setup_for_later_tests(project, suite, test) {
-        return false;
+        return Gate::SetupForLaterTests;
     }
     let tr = trace::build(scopes, suite.unit, test);
     let env = env::Env::new(project, &tr);
     let ctx = rules::Ctx::new(project, &tr, &env, &suite.name, None, declared);
-    rules::uses_harness(&ctx)
+    if rules::uses_harness(&ctx) {
+        Gate::Checked
+    } else {
+        Gate::NoHarness
+    }
 }
 
 /// Builds the exploit model of every checked test, for `--dump-model`.
