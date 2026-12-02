@@ -217,3 +217,160 @@ pub struct Unit {
     /// parser recovers, and whatever it recovered is checked.
     pub errors: Vec<String>,
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Contract, ContractKind, Expr, ExprKind, Function, Lit, Pos, StateVar};
+
+    fn expr(kind: ExprKind) -> Expr {
+        Expr {
+            kind,
+            text: String::new(),
+            pos: Pos::default(),
+        }
+    }
+
+    fn ident(name: &str) -> Expr {
+        expr(ExprKind::Ident(name.to_string()))
+    }
+
+    fn function(name: &str, visibility: Option<&str>, has_body: bool) -> Function {
+        Function {
+            name: name.to_string(),
+            kind: super::FnKind::Function,
+            visibility: visibility.map(str::to_string),
+            params: Vec::new(),
+            modifiers: Vec::new(),
+            body: has_body.then(Vec::new),
+            pos: Pos::default(),
+        }
+    }
+
+    #[test]
+    fn children_lists_every_direct_sub_expression_in_order() {
+        let call = expr(ExprKind::Call {
+            callee: Box::new(ident("f")),
+            args: vec![ident("a"), ident("b")],
+            options: vec![("gas".to_string(), ident("g"))],
+        });
+        let texts: Vec<String> = call
+            .children()
+            .iter()
+            .map(|c| format!("{:?}", c.kind))
+            .collect();
+        assert_eq!(
+            texts,
+            vec![
+                "Ident(\"f\")".to_string(),
+                "Ident(\"g\")".to_string(),
+                "Ident(\"a\")".to_string(),
+                "Ident(\"b\")".to_string(),
+            ]
+        );
+        assert_eq!(ident("x").children().len(), 0);
+        assert_eq!(
+            expr(ExprKind::Member(Box::new(ident("x")), "y".to_string()))
+                .children()
+                .len(),
+            1
+        );
+        assert_eq!(
+            expr(ExprKind::Binary(
+                Box::new(ident("x")),
+                "+".to_string(),
+                Box::new(ident("y"))
+            ))
+            .children()
+            .len(),
+            2
+        );
+        assert_eq!(
+            expr(ExprKind::Ternary(
+                Box::new(ident("c")),
+                Box::new(ident("a")),
+                Box::new(ident("b"))
+            ))
+            .children()
+            .len(),
+            3
+        );
+        assert_eq!(
+            expr(ExprKind::Tuple(vec![ident("a"), ident("b")]))
+                .children()
+                .len(),
+            2
+        );
+    }
+
+    #[test]
+    fn as_ident_only_matches_a_bare_identifier() {
+        assert_eq!(ident("attacker").as_ident(), Some("attacker"));
+        assert_eq!(ident("x").as_ident(), Some("x"));
+        assert_eq!(
+            expr(ExprKind::Member(Box::new(ident("x")), "y".to_string())).as_ident(),
+            None
+        );
+        assert_eq!(expr(ExprKind::Lit(Lit::Bool(true))).as_ident(), None);
+    }
+
+    #[test]
+    fn is_lit_only_matches_a_literal() {
+        assert!(expr(ExprKind::Lit(Lit::Number)).is_lit());
+        assert!(expr(ExprKind::Lit(Lit::Bool(false))).is_lit());
+        assert!(!ident("x").is_lit());
+    }
+
+    #[test]
+    fn only_public_and_external_functions_are_externally_callable() {
+        assert!(function("f", Some("public"), true).is_externally_callable());
+        assert!(function("f", Some("external"), true).is_externally_callable());
+        assert!(!function("f", Some("internal"), true).is_externally_callable());
+        assert!(!function("f", Some("private"), true).is_externally_callable());
+        assert!(!function("f", None, true).is_externally_callable());
+    }
+
+    fn contract(functions: Vec<Function>) -> Contract {
+        Contract {
+            name: "Poc".to_string(),
+            kind: ContractKind::Contract,
+            bases: Vec::new(),
+            vars: Vec::<StateVar>::new(),
+            functions,
+            pos: Pos::default(),
+        }
+    }
+
+    #[test]
+    fn contract_function_finds_the_named_function_with_a_body() {
+        let c = contract(vec![
+            function("target", Some("public"), true),
+            function("other", Some("public"), true),
+        ]);
+        assert_eq!(
+            c.function("target").map(|f| f.name.as_str()),
+            Some("target")
+        );
+        assert_eq!(c.function("missing"), None);
+    }
+
+    #[test]
+    fn contract_function_skips_the_named_function_without_a_body() {
+        // A declaration in an interface has no body; the implementation is
+        // the one a call can reach.
+        let c = contract(vec![
+            function("target", Some("public"), false),
+            function("unrelated", Some("public"), true),
+        ]);
+        assert_eq!(c.function("target"), None);
+    }
+
+    #[test]
+    fn an_empty_function_body_is_still_a_body() {
+        // `body: Some(vec![])` is a function that does nothing, and the rules
+        // treat it as readable.
+        let c = contract(vec![function("target", Some("public"), true)]);
+        assert!(c.function("target").is_some());
+        let stmts: Option<&Vec<super::Stmt>> = c.function("target").and_then(|f| f.body.as_ref());
+        assert!(stmts.is_some_and(|b| b.is_empty()));
+    }
+}
