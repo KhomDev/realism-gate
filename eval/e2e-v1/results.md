@@ -1,12 +1,12 @@
 # End-to-end corpus run
 
-Binary sha256 `e404377fde9256c99cc0e27291a15f8af5ca90c55e5ddb78874c2a9011620e8a`. Not a precision measurement.
+Binary sha256 `d0a0e446def249574f306864eabad8254e71a4d402919bac24846e0c03f237cb`. Not a precision measurement.
 
 | Corpus | files | suites | tests | parse errors | findings | seconds | peak RSS |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| in_sample | 891 | 869 | 886 | 2 | 658 | 1.582 | 63.6 MB |
-| later | 944 | 922 | 948 | 2 | 665 | 6.504 | 68.3 MB |
-| fresh | 57 | 57 | 72 | 0 | 64 | 0.148 | 8.8 MB |
+| in_sample | 891 | 869 | 886 | 2 | 658 | 33.304 | 60.4 MB |
+| later | 70 | 70 | 79 | 0 | 8 | 1.938 | 13.6 MB |
+| fresh | 57 | 57 | 72 | 0 | 64 | 1.547 | 8.6 MB |
 
 ## Findings per rule
 
@@ -23,18 +23,12 @@ Binary sha256 `e404377fde9256c99cc0e27291a15f8af5ca90c55e5ddb78874c2a9011620e8a`
 | in_sample | RG16 | 0 | 0 | 1 |
 | in_sample | RG17 | 0 | 0 | 9 |
 | in_sample | RG18 | 0 | 0 | 2 |
-| later | RG01 | 0 | 0 | 1 |
-| later | RG02 | 0 | 0 | 16 |
-| later | RG04 | 0 | 0 | 11 |
-| later | RG05 | 0 | 0 | 4 |
+| later | RG02 | 0 | 0 | 1 |
 | later | RG07 | 0 | 0 | 1 |
-| later | RG08 | 0 | 0 | 611 |
-| later | RG10 | 0 | 0 | 3 |
-| later | RG11 | 0 | 0 | 1 |
-| later | RG15 | 0 | 0 | 1 |
-| later | RG16 | 0 | 0 | 1 |
-| later | RG17 | 0 | 0 | 12 |
-| later | RG18 | 0 | 0 | 3 |
+| later | RG08 | 0 | 0 | 1 |
+| later | RG10 | 0 | 0 | 2 |
+| later | RG17 | 0 | 0 | 2 |
+| later | RG18 | 0 | 0 | 1 |
 | fresh | RG05 | 0 | 0 | 1 |
 | fresh | RG08 | 0 | 0 | 55 |
 | fresh | RG11 | 0 | 0 | 1 |
@@ -49,7 +43,7 @@ Binary sha256 `e404377fde9256c99cc0e27291a15f8af5ca90c55e5ddb78874c2a9011620e8a`
 | cs-0xsh1mm3r--solanaplayground | 5 | 5 | 9 | 0 | 3 |
 | cs-alphar2--soteria | 10 | 7 | 18 | 0 | 11 |
 | cs-ansh-699--poc | 8 | 8 | 8 | 0 | 4 |
-| cs-captainlevi2k04--solaudits | 2 | 2 | 4 | 0 | 2 |
+| cs-captainlevi2k04--solaudits | 2 | 2 | 4 | 0 | 1 |
 | cs-corelia-academy--solana-bootcamp | 4 | 4 | 4 | 0 | 0 |
 | cs-cybwithflourish--vulnerable.so | 5 | 5 | 6 | 0 | 10 |
 | cs-danielasaboro--solana_badger | 22 | 58 | 81 | 0 | 22 |
@@ -62,23 +56,23 @@ Binary sha256 `e404377fde9256c99cc0e27291a15f8af5ca90c55e5ddb78874c2a9011620e8a`
 | cs-kartikvyas1604--safemask | 1 | 2 | 6 | 0 | 1 |
 | cs-mm88nl-web--casi-app | 6 | 11 | 14 | 0 | 2 |
 | cs-nathfavour--bytesunchecked | 7 | 7 | 8 | 0 | 2 |
-| cs-neocryptoquant--solana-security-template | 15 | 14 | 45 | 0 | 38 |
-| cs-nishantcoder108--rust-in-practice | 1 | 1 | 5 | 0 | 1 |
+| cs-neocryptoquant--solana-security-template | 15 | 14 | 45 | 0 | 37 |
+| cs-nishantcoder108--rust-in-practice | 1 | 1 | 5 | 0 | 0 |
 | cs-onlybolu--solana-security-examples | 2 | 2 | 4 | 0 | 0 |
 | cs-parthrathix0--verified-anchor | 8 | 8 | 164 | 0 | 2 |
 | cs-ruxy1212--solana-100-days-mlh | 2 | 1 | 1 | 0 | 0 |
 | cs-sadiqsaidu--solana-security-patterns | 2 | 6 | 14 | 0 | 1 |
 | cs-seann2003--lending-audit | 1 | 2 | 22 | 0 | 0 |
-| cs-solizardking--clawd-percolator | 45 | 42 | 1461 | 0 | 788 |
+| cs-solizardking--clawd-percolator | 45 | 42 | 1461 | 0 | 123 |
 | cs-tadeoaguilar--solanalearn | 1 | 1 | 2 | 0 | 0 |
 | cs-tanishaf28--100-days-of-solana | 1 | 1 | 1 | 0 | 0 |
 | cs-tobiayinmiro23--100-days-of-solana | 1 | 1 | 1 | 0 | 0 |
-| cs-tobysolutions--solana-defi-course | 1 | 1 | 4 | 0 | 1 |
+| cs-tobysolutions--solana-defi-course | 1 | 1 | 4 | 0 | 0 |
 | cs-tradewithsg--solana-security-examples | 1 | 1 | 1 | 0 | 0 |
-| cs-ubuntu-technologies--solana-security-template | 15 | 14 | 45 | 0 | 38 |
+| cs-ubuntu-technologies--solana-security-template | 15 | 14 | 45 | 0 | 37 |
 | cs-zsh28--rektoff | 2 | 2 | 13 | 0 | 1 |
-| neodyme-solana-ctf | 88 | 26 | 78 | 0 | 46 |
-| neodyme-workshop | 24 | 8 | 34 | 0 | 18 |
+| neodyme-solana-ctf | 88 | 26 | 78 | 0 | 44 |
+| neodyme-workshop | 24 | 8 | 34 | 0 | 17 |
 | orderly-code | 87 | 16 | 34 | 0 | 29 |
 | orderly-judging | 0 | 0 | 0 | 0 | 0 |
 | ottersec-devcave-2025 | 36 | 4 | 4 | 0 | 2 |
@@ -104,7 +98,6 @@ Binary sha256 `e404377fde9256c99cc0e27291a15f8af5ca90c55e5ddb78874c2a9011620e8a`
 | cs-ansh-699--poc | RG09 | 0 | 0 | 1 |
 | cs-ansh-699--poc | RG10 | 0 | 0 | 1 |
 | cs-captainlevi2k04--solaudits | RG08 | 0 | 0 | 1 |
-| cs-captainlevi2k04--solaudits | RG09 | 0 | 0 | 1 |
 | cs-cybwithflourish--vulnerable.so | RG08 | 0 | 0 | 6 |
 | cs-cybwithflourish--vulnerable.so | RG11 | 0 | 0 | 4 |
 | cs-danielasaboro--solana_badger | RG08 | 0 | 0 | 13 |
@@ -120,8 +113,7 @@ Binary sha256 `e404377fde9256c99cc0e27291a15f8af5ca90c55e5ddb78874c2a9011620e8a`
 | cs-nathfavour--bytesunchecked | RG08 | 0 | 0 | 1 |
 | cs-neocryptoquant--solana-security-template | RG02 | 0 | 0 | 6 |
 | cs-neocryptoquant--solana-security-template | RG08 | 0 | 0 | 29 |
-| cs-neocryptoquant--solana-security-template | RG09 | 0 | 0 | 3 |
-| cs-nishantcoder108--rust-in-practice | RG09 | 0 | 0 | 1 |
+| cs-neocryptoquant--solana-security-template | RG09 | 0 | 0 | 2 |
 | cs-parthrathix0--verified-anchor | RG08 | 0 | 0 | 1 |
 | cs-parthrathix0--verified-anchor | RG10 | 0 | 0 | 1 |
 | cs-sadiqsaidu--solana-security-patterns | RG02 | 0 | 0 | 1 |
@@ -130,23 +122,20 @@ Binary sha256 `e404377fde9256c99cc0e27291a15f8af5ca90c55e5ddb78874c2a9011620e8a`
 | cs-solizardking--clawd-percolator | RG04 | 0 | 0 | 3 |
 | cs-solizardking--clawd-percolator | RG06 | 0 | 0 | 12 |
 | cs-solizardking--clawd-percolator | RG08 | 0 | 0 | 29 |
-| cs-solizardking--clawd-percolator | RG09 | 0 | 0 | 669 |
+| cs-solizardking--clawd-percolator | RG09 | 0 | 0 | 4 |
 | cs-solizardking--clawd-percolator | RG10 | 0 | 0 | 43 |
-| cs-tobysolutions--solana-defi-course | RG09 | 0 | 0 | 1 |
 | cs-ubuntu-technologies--solana-security-template | RG02 | 0 | 0 | 6 |
 | cs-ubuntu-technologies--solana-security-template | RG08 | 0 | 0 | 29 |
-| cs-ubuntu-technologies--solana-security-template | RG09 | 0 | 0 | 3 |
+| cs-ubuntu-technologies--solana-security-template | RG09 | 0 | 0 | 2 |
 | cs-zsh28--rektoff | RG10 | 0 | 0 | 1 |
 | neodyme-solana-ctf | RG02 | 0 | 0 | 5 |
 | neodyme-solana-ctf | RG03 | 0 | 0 | 1 |
 | neodyme-solana-ctf | RG08 | 0 | 0 | 33 |
-| neodyme-solana-ctf | RG09 | 0 | 0 | 2 |
 | neodyme-solana-ctf | RG10 | 0 | 0 | 2 |
 | neodyme-solana-ctf | RG11 | 0 | 0 | 3 |
 | neodyme-workshop | RG02 | 0 | 0 | 3 |
 | neodyme-workshop | RG03 | 0 | 0 | 1 |
 | neodyme-workshop | RG08 | 0 | 0 | 12 |
-| neodyme-workshop | RG09 | 0 | 0 | 1 |
 | neodyme-workshop | RG10 | 0 | 0 | 1 |
 | orderly-code | RG02 | 0 | 0 | 5 |
 | orderly-code | RG03 | 0 | 0 | 1 |

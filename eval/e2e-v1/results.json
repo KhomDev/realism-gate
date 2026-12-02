@@ -1,13 +1,13 @@
 {
-  "binary_sha256": "e404377fde9256c99cc0e27291a15f8af5ca90c55e5ddb78874c2a9011620e8a",
+  "binary_sha256": "d0a0e446def249574f306864eabad8254e71a4d402919bac24846e0c03f237cb",
   "corpora": [
     {
       "corpus": "in_sample",
       "commit": "2c99b565ae24ea2006adf181da20c4419b3edc30",
       "license": "Apache-2.0",
       "exit": 0,
-      "seconds": 1.582,
-      "peak_rss_bytes": 63639552,
+      "seconds": 33.304,
+      "peak_rss_bytes": 60407808,
       "files": 891,
       "suites": 869,
       "tests": 886,
@@ -77,33 +77,18 @@
       "commit": "d4bd931e758a375ed7fcecf52322dfeab54f8c0d",
       "license": "Apache-2.0",
       "exit": 0,
-      "seconds": 6.504,
-      "peak_rss_bytes": 68337664,
-      "files": 944,
-      "suites": 922,
-      "tests": 948,
-      "parse_errors": 2,
-      "findings": 665,
+      "seconds": 1.938,
+      "peak_rss_bytes": 13615104,
+      "files": 70,
+      "suites": 70,
+      "tests": 79,
+      "parse_errors": 0,
+      "findings": 8,
       "by_rule": {
-        "RG01": {
-          "error": 0,
-          "warn": 0,
-          "note": 1
-        },
         "RG02": {
           "error": 0,
           "warn": 0,
-          "note": 16
-        },
-        "RG04": {
-          "error": 0,
-          "warn": 0,
-          "note": 11
-        },
-        "RG05": {
-          "error": 0,
-          "warn": 0,
-          "note": 4
+          "note": 1
         },
         "RG07": {
           "error": 0,
@@ -113,37 +98,22 @@
         "RG08": {
           "error": 0,
           "warn": 0,
-          "note": 611
+          "note": 1
         },
         "RG10": {
           "error": 0,
           "warn": 0,
-          "note": 3
-        },
-        "RG11": {
-          "error": 0,
-          "warn": 0,
-          "note": 1
-        },
-        "RG15": {
-          "error": 0,
-          "warn": 0,
-          "note": 1
-        },
-        "RG16": {
-          "error": 0,
-          "warn": 0,
-          "note": 1
+          "note": 2
         },
         "RG17": {
           "error": 0,
           "warn": 0,
-          "note": 12
+          "note": 2
         },
         "RG18": {
           "error": 0,
           "warn": 0,
-          "note": 3
+          "note": 1
         }
       },
       "stderr_tail": ""
@@ -153,8 +123,8 @@
       "commit": "f61f6ee5c3f89eb7685030647f8df19997596f8b",
       "license": "none stated in the repository; fetched for measurement only, never vendored, and the committed flag files omit its source text",
       "exit": 0,
-      "seconds": 0.148,
-      "peak_rss_bytes": 8765440,
+      "seconds": 1.547,
+      "peak_rss_bytes": 8581120,
       "files": 57,
       "suites": 57,
       "tests": 72,
@@ -191,7 +161,7 @@
       "commit": "bc0d25cce79b482599a2dde37c3fb112e17e9d0d",
       "license": "none",
       "exit": 0,
-      "seconds": 0.193,
+      "seconds": 1.551,
       "files": 73,
       "suites": 14,
       "tests": 23,
@@ -210,7 +180,7 @@
       "commit": "ae6c7c469f8f0fd8bcafa7f39430b87f96de4251",
       "license": "none",
       "exit": 0,
-      "seconds": 0.093,
+      "seconds": 0.284,
       "files": 8,
       "suites": 4,
       "tests": 7,
@@ -229,7 +199,7 @@
       "commit": "5ae8d758f689eb545d74190953237913d404c3df",
       "license": "MIT",
       "exit": 0,
-      "seconds": 0.101,
+      "seconds": 0.231,
       "files": 5,
       "suites": 5,
       "tests": 9,
@@ -253,7 +223,7 @@
       "commit": "e25997bd505342555d00188d2eea8d998ddb797d",
       "license": "none",
       "exit": 0,
-      "seconds": 0.16,
+      "seconds": 0.44,
       "files": 10,
       "suites": 7,
       "tests": 18,
@@ -277,7 +247,7 @@
       "commit": "0412f2c1501b2a372416d23a6fad4e0f071277c7",
       "license": "none",
       "exit": 0,
-      "seconds": 0.086,
+      "seconds": 0.274,
       "files": 8,
       "suites": 8,
       "tests": 8,
@@ -306,19 +276,14 @@
       "commit": "b6e8c9c993d8aa26ee6938c7f7ce607dde385eea",
       "license": "none",
       "exit": 0,
-      "seconds": 0.078,
+      "seconds": 0.157,
       "files": 2,
       "suites": 2,
       "tests": 4,
       "parse_errors": 0,
-      "findings": 2,
+      "findings": 1,
       "by_rule": {
         "RG08": {
-          "error": 0,
-          "warn": 0,
-          "note": 1
-        },
-        "RG09": {
           "error": 0,
           "warn": 0,
           "note": 1
@@ -330,7 +295,7 @@
       "commit": "398b8c8bbf6aaca90515bdc108ca91e01a72ed33",
       "license": "MIT",
       "exit": 0,
-      "seconds": 0.093,
+      "seconds": 0.188,
       "files": 4,
       "suites": 4,
       "tests": 4,
@@ -343,7 +308,7 @@
       "commit": "81eeb1101bb36193117e0411768b1a91b60015fb",
       "license": "none",
       "exit": 0,
-      "seconds": 0.172,
+      "seconds": 0.229,
       "files": 5,
       "suites": 5,
       "tests": 6,
@@ -367,7 +332,7 @@
       "commit": "73206441107eb61cc8604a10e066f3c9e8532997",
       "license": "NOASSERTION",
       "exit": 0,
-      "seconds": 0.335,
+      "seconds": 0.757,
       "files": 22,
       "suites": 58,
       "tests": 81,
@@ -391,7 +356,7 @@
       "commit": "20ae1b38a924f314be784244d0935c39d6b81690",
       "license": "NOASSERTION",
       "exit": 0,
-      "seconds": 0.122,
+      "seconds": 0.131,
       "files": 2,
       "suites": 2,
       "tests": 6,
@@ -410,7 +375,7 @@
       "commit": "63f9757d98572f70e263c37484ddeb5e252b1aa1",
       "license": "NOASSERTION",
       "exit": 0,
-      "seconds": 2.181,
+      "seconds": 2.644,
       "files": 16,
       "suites": 46,
       "tests": 83,
@@ -444,7 +409,7 @@
       "commit": "c15e6625c8df51a1e859f02f748b9011aabb4028",
       "license": "none",
       "exit": 0,
-      "seconds": 0.068,
+      "seconds": 0.123,
       "files": 1,
       "suites": 2,
       "tests": 2,
@@ -457,7 +422,7 @@
       "commit": "5c3b9aef1dd66e73a5a53f103f584dbcc61fc361",
       "license": "none",
       "exit": 0,
-      "seconds": 0.068,
+      "seconds": 0.153,
       "files": 1,
       "suites": 1,
       "tests": 1,
@@ -470,7 +435,7 @@
       "commit": "05bddeb86763a6eb6e24ffc772237433eeda4bda",
       "license": "none",
       "exit": 0,
-      "seconds": 0.109,
+      "seconds": 0.213,
       "files": 1,
       "suites": 2,
       "tests": 6,
@@ -483,7 +448,7 @@
       "commit": "50a37266f3a2cc4d64ea3787de1ae775aefc6599",
       "license": "none",
       "exit": 0,
-      "seconds": 0.142,
+      "seconds": 0.253,
       "files": 1,
       "suites": 1,
       "tests": 8,
@@ -496,7 +461,7 @@
       "commit": "9b229d997ce014198829aa2b8953821d07e8e1ed",
       "license": "MIT",
       "exit": 0,
-      "seconds": 0.117,
+      "seconds": 0.204,
       "files": 1,
       "suites": 2,
       "tests": 6,
@@ -515,7 +480,7 @@
       "commit": "eaf758532214b54d77540a17f27026d55c8e693e",
       "license": "Apache-2.0",
       "exit": 0,
-      "seconds": 0.456,
+      "seconds": 1.272,
       "files": 6,
       "suites": 11,
       "tests": 14,
@@ -534,7 +499,7 @@
       "commit": "a34e32631cf71fb6385fc71f1e44cb33af1bbfc3",
       "license": "none",
       "exit": 0,
-      "seconds": 0.076,
+      "seconds": 0.319,
       "files": 7,
       "suites": 7,
       "tests": 8,
@@ -558,12 +523,12 @@
       "commit": "23dc6c488118e3eeddc5c66061f2355cd295c65b",
       "license": "none",
       "exit": 0,
-      "seconds": 0.157,
+      "seconds": 0.667,
       "files": 15,
       "suites": 14,
       "tests": 45,
       "parse_errors": 0,
-      "findings": 38,
+      "findings": 37,
       "by_rule": {
         "RG02": {
           "error": 0,
@@ -578,7 +543,7 @@
         "RG09": {
           "error": 0,
           "warn": 0,
-          "note": 3
+          "note": 2
         }
       }
     },
@@ -587,26 +552,20 @@
       "commit": "94e0b9feadc6c4d033f1858860c1b32a4b07342c",
       "license": "none",
       "exit": 0,
-      "seconds": 0.107,
+      "seconds": 0.192,
       "files": 1,
       "suites": 1,
       "tests": 5,
       "parse_errors": 0,
-      "findings": 1,
-      "by_rule": {
-        "RG09": {
-          "error": 0,
-          "warn": 0,
-          "note": 1
-        }
-      }
+      "findings": 0,
+      "by_rule": {}
     },
     {
       "corpus": "cs-onlybolu--solana-security-examples",
       "commit": "5b92f3e99ec5328c6167ca8ac836a27ed7a9ab46",
       "license": "none",
       "exit": 0,
-      "seconds": 0.083,
+      "seconds": 0.141,
       "files": 2,
       "suites": 2,
       "tests": 4,
@@ -619,7 +578,7 @@
       "commit": "67d22758aacd9cea9fa4491eed7bf66cb0073405",
       "license": "Apache-2.0",
       "exit": 0,
-      "seconds": 0.25,
+      "seconds": 0.575,
       "files": 8,
       "suites": 8,
       "tests": 164,
@@ -643,7 +602,7 @@
       "commit": "03612abe9e1665dba2e330f209a09e827630378a",
       "license": "none",
       "exit": 0,
-      "seconds": 0.08,
+      "seconds": 0.2,
       "files": 2,
       "suites": 1,
       "tests": 1,
@@ -656,7 +615,7 @@
       "commit": "477bece39037c8f62d1c8e310e29093400017556",
       "license": "none",
       "exit": 0,
-      "seconds": 0.096,
+      "seconds": 0.183,
       "files": 2,
       "suites": 6,
       "tests": 14,
@@ -675,7 +634,7 @@
       "commit": "bb335152027b964d5531085c79f7f15aeff79925",
       "license": "none",
       "exit": 0,
-      "seconds": 0.385,
+      "seconds": 0.797,
       "files": 1,
       "suites": 2,
       "tests": 22,
@@ -688,12 +647,12 @@
       "commit": "c82618180668497fcaadda3fd54860c6a87a67f1",
       "license": "Apache-2.0",
       "exit": 0,
-      "seconds": 26.507,
+      "seconds": 26.563,
       "files": 45,
       "suites": 42,
       "tests": 1461,
       "parse_errors": 0,
-      "findings": 788,
+      "findings": 123,
       "by_rule": {
         "RG02": {
           "error": 0,
@@ -723,7 +682,7 @@
         "RG09": {
           "error": 0,
           "warn": 0,
-          "note": 669
+          "note": 4
         },
         "RG10": {
           "error": 0,
@@ -737,7 +696,7 @@
       "commit": "b68d24a107ac975cad22d09ada240d84facc1b47",
       "license": "none",
       "exit": 0,
-      "seconds": 0.342,
+      "seconds": 0.163,
       "files": 1,
       "suites": 1,
       "tests": 2,
@@ -750,7 +709,7 @@
       "commit": "2adf0a9ba09dabd9c785d53119e7f14cff820df0",
       "license": "none",
       "exit": 0,
-      "seconds": 0.254,
+      "seconds": 0.239,
       "files": 1,
       "suites": 1,
       "tests": 1,
@@ -763,7 +722,7 @@
       "commit": "0eff5492fb1c8d0b25bacb4122adb290cb95748d",
       "license": "none",
       "exit": 0,
-      "seconds": 0.213,
+      "seconds": 0.177,
       "files": 1,
       "suites": 1,
       "tests": 1,
@@ -776,26 +735,20 @@
       "commit": "bd91c9811c87de7cb9a769b08427eb8997691d4b",
       "license": "MIT",
       "exit": 0,
-      "seconds": 0.372,
+      "seconds": 0.183,
       "files": 1,
       "suites": 1,
       "tests": 4,
       "parse_errors": 0,
-      "findings": 1,
-      "by_rule": {
-        "RG09": {
-          "error": 0,
-          "warn": 0,
-          "note": 1
-        }
-      }
+      "findings": 0,
+      "by_rule": {}
     },
     {
       "corpus": "cs-tradewithsg--solana-security-examples",
       "commit": "32df75663ae78d60be53fcf567fd85180fef3591",
       "license": "none",
       "exit": 0,
-      "seconds": 0.294,
+      "seconds": 0.183,
       "files": 1,
       "suites": 1,
       "tests": 1,
@@ -808,12 +761,12 @@
       "commit": "cb4860893d5b473ac2383d178c4549ba860de9d9",
       "license": "none",
       "exit": 0,
-      "seconds": 0.594,
+      "seconds": 0.377,
       "files": 15,
       "suites": 14,
       "tests": 45,
       "parse_errors": 0,
-      "findings": 38,
+      "findings": 37,
       "by_rule": {
         "RG02": {
           "error": 0,
@@ -828,7 +781,7 @@
         "RG09": {
           "error": 0,
           "warn": 0,
-          "note": 3
+          "note": 2
         }
       }
     },
@@ -837,7 +790,7 @@
       "commit": "4dace9987cd2bc8d5b8e9d8c514b5c1e66157adf",
       "license": "none",
       "exit": 0,
-      "seconds": 0.737,
+      "seconds": 0.309,
       "files": 2,
       "suites": 2,
       "tests": 13,
@@ -856,12 +809,12 @@
       "commit": "676eb1b03e4988e6a0aef1e6ab504051916a80a5",
       "license": "none",
       "exit": 0,
-      "seconds": 108.534,
+      "seconds": 130.873,
       "files": 88,
       "suites": 26,
       "tests": 78,
       "parse_errors": 0,
-      "findings": 46,
+      "findings": 44,
       "by_rule": {
         "RG02": {
           "error": 0,
@@ -877,11 +830,6 @@
           "error": 0,
           "warn": 0,
           "note": 33
-        },
-        "RG09": {
-          "error": 0,
-          "warn": 0,
-          "note": 2
         },
         "RG10": {
           "error": 0,
@@ -900,12 +848,12 @@
       "commit": "d71ff2dff7a73b407242e9a994a550f5930ce1fd",
       "license": "none",
       "exit": 0,
-      "seconds": 42.969,
+      "seconds": 65.899,
       "files": 24,
       "suites": 8,
       "tests": 34,
       "parse_errors": 0,
-      "findings": 18,
+      "findings": 17,
       "by_rule": {
         "RG02": {
           "error": 0,
@@ -922,11 +870,6 @@
           "warn": 0,
           "note": 12
         },
-        "RG09": {
-          "error": 0,
-          "warn": 0,
-          "note": 1
-        },
         "RG10": {
           "error": 0,
           "warn": 0,
@@ -939,7 +882,7 @@
       "commit": "a40ed80ce4a196bc81bfa6dfb749c19b92c623b0",
       "license": "none",
       "exit": 0,
-      "seconds": 0.338,
+      "seconds": 2.333,
       "files": 87,
       "suites": 16,
       "tests": 34,
@@ -983,7 +926,7 @@
       "commit": "90efced2987f20a757be4f1854dba1d1379e026f",
       "license": "none",
       "exit": 2,
-      "seconds": 0.022,
+      "seconds": 0.042,
       "files": 0,
       "suites": 0,
       "tests": 0,
@@ -996,7 +939,7 @@
       "commit": "cd0f65ee77ab5e376e9d496a9d5bd27c623f6278",
       "license": "none",
       "exit": 0,
-      "seconds": 0.178,
+      "seconds": 0.731,
       "files": 36,
       "suites": 4,
       "tests": 4,
@@ -1015,7 +958,7 @@
       "commit": "5306cb206de90ccbe85255fc5b93e53b097166bc",
       "license": "none",
       "exit": 0,
-      "seconds": 1.48,
+      "seconds": 6.726,
       "files": 57,
       "suites": 2,
       "tests": 11,
@@ -1039,7 +982,7 @@
       "commit": "24555d044802db4022112a94d6d70e74291a4b6d",
       "license": "none",
       "exit": 2,
-      "seconds": 0.114,
+      "seconds": 0.741,
       "files": 37,
       "suites": 0,
       "tests": 0,
@@ -1052,7 +995,7 @@
       "commit": "6e6267a3edef418f3d00b15e6bb510355d5a0703",
       "license": "NOASSERTION",
       "exit": 0,
-      "seconds": 0.138,
+      "seconds": 0.553,
       "files": 16,
       "suites": 47,
       "tests": 54,
@@ -1076,7 +1019,7 @@
       "commit": "b11f8540980404ffa9fcfbe6c8cd0ff5551831db",
       "license": "none",
       "exit": 0,
-      "seconds": 0.107,
+      "seconds": 0.482,
       "files": 15,
       "suites": 5,
       "tests": 5,
@@ -1100,7 +1043,7 @@
       "commit": "c29651d2f54fd088d95fe946b0c93b99905b3102",
       "license": "none",
       "exit": 0,
-      "seconds": 0.114,
+      "seconds": 0.561,
       "files": 14,
       "suites": 13,
       "tests": 13,
@@ -1139,7 +1082,7 @@
       "commit": "1c4c9c622e8c44ae2f8cd4219c7c2a0181f25ca0",
       "license": "none",
       "exit": 0,
-      "seconds": 0.193,
+      "seconds": 1.46,
       "files": 67,
       "suites": 11,
       "tests": 15,
@@ -1163,7 +1106,7 @@
       "commit": "121f82b0b1a58566eb2d401dbaf842b00e7d0beb",
       "license": "none",
       "exit": 2,
-      "seconds": 0.016,
+      "seconds": 0.026,
       "files": 0,
       "suites": 0,
       "tests": 0,
