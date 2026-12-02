@@ -382,3 +382,29 @@ fn an_auto_detected_fragment_is_not_flagged_for_asserting_nothing() {
     let forced = run(&["--fragment"]);
     assert!(forced.contains("RG08"), "{forced}");
 }
+
+#[test]
+fn an_admin_signed_top_level_script_is_not_flagged_as_a_privileged_exploit() {
+    // The same two instructions as `the_provider_wallet_paying_...`: as an
+    // `it()` the admin-signed `withdraw` is RG02; as a script the tool, not
+    // the author, drew the "exploit" boundary, so RG02 stays silent (same
+    // reasoning as RG08 in D5).
+    let body = "  await program.methods.initialize().accounts({ authority: provider.wallet.publicKey }).rpc();\n  await program.methods.withdraw(new BN(1)).accounts({ authority: provider.wallet.publicKey, recipient: attacker.publicKey }).signers([attacker]).rpc();\n  assert.equal((await program.account.vault.fetch(vault)).total.toNumber(), 0);\n";
+    let head = "import * as anchor from \"@coral-xyz/anchor\";\nimport { BN, Program } from \"@coral-xyz/anchor\";\nimport { Keypair } from \"@solana/web3.js\";\nimport { assert } from \"chai\";\nconst provider = anchor.AnchorProvider.env();\nconst program = anchor.workspace.Vault as Program<any>;\nconst attacker = Keypair.generate();\n";
+    let as_test = source_report(&format!(
+        "{head}it(\"drains\", async () => {{\n{body}}});\n"
+    ));
+    assert!(
+        as_test.active().any(|f| f.rule == "RG02"),
+        "{:?}",
+        as_test.findings
+    );
+    let as_script = source_report(&format!(
+        "{head}async function main() {{\n{body}}}\nmain();\n"
+    ));
+    assert!(
+        as_script.active().all(|f| f.rule != "RG02"),
+        "{:?}",
+        as_script.findings
+    );
+}
