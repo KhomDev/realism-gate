@@ -106,6 +106,7 @@ jobs:
         run: |
           cargo mutants --workspace --test-workspace=true \
             --file 'crates/rg-rules/src/rules/*.rs' \
+            --file 'crates/rg-rules/src/solana/*.rs' \
             --file 'crates/rg-model/src/claims/*.rs' \
             --file 'src/bind/*.rs' \
             --file 'crates/rg-exec/src/lib.rs' \
