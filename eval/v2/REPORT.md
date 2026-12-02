@@ -145,9 +145,9 @@ RG05 2/2; RG17 4/4.
    false-positive class.
 3. **RG08 top-level scripts (D5).** Do scripts count as tests? If not, the
    rule should exclude them.
-4. **C4.** Written approval to run the attribution over the private archives
+4. **C4.** Written approval to run the attribution over the restricted archives
    and then the per-PoC comparison. The session's permission gate blocked the
-   run; see `outcome-study/V2_FEASIBILITY.md` (private).
+   run; see `outcome-study/V2_FEASIBILITY.md` (restricted).
 5. **Coverage.** Run `cargo llvm-cov --branch` in Linux CI (where
    `profiler_builtins` ships) if a coverage number is required.
 
