@@ -103,9 +103,7 @@ def main() -> int:
                         detected = None
                         if args.frozen:
                             probe = tmp / f"probe{path.suffix}"
-                            probe.write_text(
-                                mutant["source"], encoding="utf-8", errors="surrogateescape"
-                            )
+                            recall.write_exact(probe, mutant["source"])
                             report = recall.check(args.frozen, probe)
                             recall._REPORT_CACHE.clear()
                             detected = any(
@@ -113,7 +111,7 @@ def main() -> int:
                             )
                         if detected is not False and detections >= args.per:
                             continue
-                        base = path.read_text(encoding="utf-8", errors="surrogateescape")
+                        base = recall.read_exact(path)
                         source_id = path.relative_to(ROOT).as_posix()
                         mutant_hash = sha(mutant["source"])
                         diff = "".join(
@@ -163,13 +161,13 @@ def main() -> int:
             for mutant in mutate(args.binary, path, "RG10") or []:
                 if not mutant.get("valid") or not mutant.get("source"):
                     continue
-                base = path.read_text(encoding="utf-8", errors="surrogateescape")
+                base = recall.read_exact(path)
                 source_id = path.relative_to(ROOT).as_posix()
                 mutant_hash = sha(mutant["source"])
                 detected = None
                 if args.frozen:
                     probe = tmp / f"probe{path.suffix}"
-                    probe.write_text(mutant["source"], encoding="utf-8", errors="surrogateescape")
+                    recall.write_exact(probe, mutant["source"])
                     report = recall.check(args.frozen, probe)
                     recall._REPORT_CACHE.clear()
                     detected = any(f.get("rule") == "RG10" for f in report.get("findings", []))
@@ -207,9 +205,8 @@ def main() -> int:
 
     out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(
-        "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows),
-        encoding="utf-8",
+    recall.write_exact(
+        out, "".join(json.dumps(row, ensure_ascii=False) + "\n" for row in rows)
     )
     print(f"wrote {len(rows)} rows to {out}", file=sys.stderr)
     return 0

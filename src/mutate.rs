@@ -716,6 +716,20 @@ fn unpin_fork(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>) {
             if fork.args.len() < 2 {
                 continue;
             }
+            // RG11 documents "no later `vm.rollFork`": a roll re-pins the
+            // fork, so an unpinned `createSelectFork` in a file that rolls
+            // is not the defect. Refuse rather than count the rule's correct
+            // silence as a miss.
+            if source.contains("rollFork(") {
+                out.push(refused(
+                    "RG11",
+                    "unpin-fork",
+                    &fork.test,
+                    fork.line,
+                    "the file calls vm.rollFork, which re-pins an unpinned fork",
+                ));
+                continue;
+            }
             let Some((start, end)) = find_span(source, fork.pos, &fork.call) else {
                 continue;
             };
@@ -1303,6 +1317,18 @@ mod tests {
         let got = mutants("test/Vault.t.sol", src, "RG11").unwrap();
         let first = got.iter().find(|m| m.valid).expect("a valid mutant");
         assert!(source_of(first).contains("vm.createSelectFork(RPC_URL);"));
+    }
+
+    #[test]
+    fn rg11_refuses_a_fork_that_a_later_roll_re_pins() {
+        let src = "contract VaultDrainTest {\n    function test_drain() public {\n        vm.createSelectFork(RPC_URL, 19_000_000);\n        vm.rollFork(19_000_000);\n        vault.drain();\n    }\n}\n";
+        let got = mutants("test/Vault.t.sol", src, "RG11").unwrap();
+        assert!(got.iter().all(|m| !m.valid), "{got:?}");
+        assert!(
+            got.iter()
+                .any(|m| m.reason.as_deref().unwrap_or("").contains("rollFork")),
+            "{got:?}"
+        );
     }
 
     #[test]

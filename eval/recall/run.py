@@ -150,6 +150,19 @@ def wilson(k: int, n: int) -> list[float] | None:
     return [max(0.0, centre - half), min(1.0, centre + half)]
 
 
+def write_exact(path: Path, text: str) -> None:
+    """Write `text` byte for byte. `Path.write_text` translates `\\n` to
+    `\\r\\n` on Windows, which turns a CRLF source into `\\r\\r\\n` and made
+    the same mutant behave differently on Windows and Linux (R4 finding)."""
+    with open(path, "w", encoding="utf-8", errors="surrogateescape", newline="") as fh:
+        fh.write(text)
+
+
+def read_exact(path: Path) -> str:
+    with open(path, encoding="utf-8", errors="surrogateescape", newline="") as fh:
+        return fh.read()
+
+
 def sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()
 
@@ -172,7 +185,7 @@ def measure(generator: str, binary: str, split: str, tmp: Path, max_files: int) 
                         continue
                     valid += 1
                     out = tmp / f"{rule}-{lang}-{valid}-{i}{path.suffix}"
-                    out.write_text(mutant["source"], encoding="utf-8", errors="surrogateescape")
+                    write_exact(out, mutant["source"])
                     report = check(binary, out)
                     if any(f.get("rule") == rule for f in report.get("findings", [])):
                         detected += 1
@@ -299,12 +312,12 @@ def main() -> int:
     if args.check:
         ok = True
         for path, want in ((Path(args.out), out), (Path(args.md), md)):
-            if not path.exists() or path.read_text(encoding="utf-8") != want:
+            if not path.exists() or read_exact(path) != want:
                 print(f"stale: {path}", file=sys.stderr)
                 ok = False
         return 0 if ok else 1
-    Path(args.out).write_text(out, encoding="utf-8")
-    Path(args.md).write_text(md, encoding="utf-8")
+    write_exact(Path(args.out), out)
+    write_exact(Path(args.md), md)
     print(f"wrote {args.out} and {args.md}", file=sys.stderr)
     return 0
 
