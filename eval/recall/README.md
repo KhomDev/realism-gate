@@ -56,6 +56,53 @@ languages, RG10 has two defect-present synthetic rows. The shortfall is the
 corpus shape, not a dropped sample: every eligible source the first 150 per
 language offered was used.
 
+## Results (aggregate split, 150 sources per language)
+
+Measured 2026-12-02 with the frozen 1.5.7 binary and the generator above.
+`results.json` / `results.md` are the committed output; `--check` reproduces
+them.
+
+| Rule | Language | Detected / valid | Wilson 95% |
+|---|---|---:|---|
+| RG08 | solidity | 27/27 | [0.875, 1.000] |
+| RG08 | rust | 7/8 | count (n < 10) |
+| RG08 | typescript | 22/22 | [0.851, 1.000] |
+| RG09 | solidity | 2/2 | count (n < 10) |
+| RG09 | rust | 40/44 | [0.788, 0.964] |
+| RG09 | typescript | 15/22 | [0.473, 0.836] |
+| RG10 | solidity | 0/1 | count (n < 10) |
+| RG10 | rust / typescript | 0/0 | no eligible base |
+| RG11 | solidity | 148/149 | [0.963, 0.999] |
+| RG11 | rust / typescript | 0/0 | no eligible base |
+
+- **RG09/TypeScript's lower bound is below the pre-registered 0.50**: seven
+  of 22 valid same-value mutants are not reported. This is a false-negative
+  lead, not a generator artifact (the sample's 22 RG09 rows are all
+  defect-present).
+- RG08/Rust misses one of eight; RG11/Solidity misses one of 149.
+- RG10 has no corpus base that does not already trigger its funding
+  exception, so no RG10 recall is claimed from the corpus. The two synthetic
+  sample rows exist to show the operator and the detector agree on the shape.
+- The split is aggregate (`--split all`). `results-heldout.*` is the held-out
+  split of the same seed; it is reported separately below.
+
+Held-out split (same seed, `sources` filtered by the split hash):
+
+| Rule | Language | Detected / valid | Wilson 95% |
+|---|---|---:|---|
+| RG08 | solidity | 11/11 | [0.741, 1.000] |
+| RG08 | rust | 3/3 | count (n < 10) |
+| RG08 | typescript | 11/11 | [0.741, 1.000] |
+| RG09 | solidity | 2/2 | count (n < 10) |
+| RG09 | rust | 20/23 | [0.679, 0.955] |
+| RG09 | typescript | 8/11 | [0.434, 0.903] |
+| RG10 | all | 0/0 | no eligible base |
+| RG11 | solidity | 70/71 | [0.924, 0.998] |
+
+RG09/TypeScript's held-out lower bound (0.434) is below the pre-registered
+0.50, so that cell fails the pre-registration and is reported as a failure.
+RG10 has no held-out base.
+
 ## Reproduce
 
 ```sh

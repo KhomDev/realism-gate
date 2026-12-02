@@ -35,8 +35,8 @@ the rule code is the same commit.
 
 ## Generator
 
-`realism-gate mutate` first ships after 1.5.7, so the generator is
-the commit that adds `src/mutate.rs` (its hash is in the results commit). The generator never decides detection:
+`realism-gate mutate` first ships after 1.5.7, so the generator is commit
+`b61e18c`, which adds `src/mutate.rs`. The generator never decides detection:
 it emits a mutant only when it parses and a structural predicate finds the
 defect.
 

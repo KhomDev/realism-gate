@@ -49,7 +49,7 @@ mutants. They are a follow-up, and no recall number is claimed for them.
 - Split: `sha256("rg-recall-mutate-2026-12-02|<source id>") mod 100`;
   `<= 49` tuning, the rest held-out. Fixed before any run.
 - Every eligible source contributes every valid mutant the operators produce
-  for the rule. There is no per-source cap; the first 120 sources per language
+  for the rule. There is no per-source cap; the first 150 sources per language
   in path order are scanned, as in the sample generator.
 - Cells with fewer than 10 valid mutants are reported as counts, not rates.
 
