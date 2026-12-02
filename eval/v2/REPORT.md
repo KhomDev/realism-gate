@@ -19,7 +19,7 @@ sha256 `96ffbcf94a0524f1939d7bcf247e2cac3e7f15081399641214baffe4dd4d1fc7`.
 | [#75](https://github.com/KhomDev/realism-gate/pull/75) | `eval(v2): pre-register mutation recall, corpus runs and invariance` | `8d60eb3` | C0 freeze before any result | — |
 | [#76](https://github.com/KhomDev/realism-gate/pull/76) | `test(rg-ir): kill 42 of the 47 cargo-mutants in rg-ir` | `104051f` | rg-ir had one test | 18 unit tests |
 | [#77](https://github.com/KhomDev/realism-gate/pull/77) | `eval(v2): baseline coverage, mutation and test counts` | `f7f0613` | B0 baseline | — |
-| [#78](https://github.com/KhomDev/realism-gate/pull/78) | `eval(v2): mutation recall over real PoCs (tuning and held-out)` | open | C1, the real measurement | generator + results |
+| [#78](https://github.com/KhomDev/realism-gate/pull/78) | `eval(v2): mutation recall over real PoCs (tuning and held-out)` | `697766f` | C1, the real measurement | generator + results |
 
 All checks were green before each merge (22/22 on the observed runs). No tag,
 release, crates.io publish or `v1` move.
