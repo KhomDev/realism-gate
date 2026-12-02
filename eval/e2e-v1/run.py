@@ -6,7 +6,8 @@ files), findings per rule and severity, wall time, and (where psutil is
 available) peak RSS. It does not label anything: this is not precision.
 
 The Solidity corpora come from eval/corpus.json and are fetched by eval/fetch.sh.
-This script does not fetch.
+This script does not fetch. A corpus with `only_new_vs` is measured over the
+files eval/corpus.py selects, not over the whole checkout.
 
 Usage:
   e2e.py BINARY OUT.json OUT.md [--check]
@@ -34,7 +35,14 @@ except Exception:  # noqa: BLE001
 
 def measure(binary: str, name: str) -> dict:
     pins = corpus.pins()[name]
-    cmd = [binary, "check", pins["path"], "--no-declaration", "--no-config", "--format", "json", "--fail-on", "never"]
+    # A corpus with `only_new_vs` counts only the files that do not exist in
+    # the named base corpus (eval/corpus.py). Passing the whole directory here
+    # counted every file at the commit instead (M1 lesson 3).
+    if pins.get("only_new_vs"):
+        paths = corpus.files(name)
+    else:
+        paths = [pins["path"]]
+    cmd = [binary, "check", *paths, "--no-declaration", "--no-config", "--format", "json", "--fail-on", "never"]
     t0 = time.perf_counter()
     peak = None
     if HAVE_PSUTIL:
