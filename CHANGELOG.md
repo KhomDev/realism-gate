@@ -19,6 +19,21 @@ may change in any minor release.
   `Desktop`) let a `realism.yaml` inside the repository be applied. The check
   now compares case-insensitively on Windows. Covered by
   `policy_path_tests` in `src/cli.rs`.
+- **RG09 no longer calls a snapshot taken before the attack a tautology.**
+  The 1.5.4 change "a local assigned the same expression is compared as that
+  expression" substituted a local's initializer without checking whether state
+  could change in between. `let before = svm.get_account(&market).unwrap();
+  send(..); assert_eq!(svm.get_account(&market).unwrap(), before)` was reported
+  as "both sides are `svm.get_account(&market).unwrap()`", although the
+  transaction may have changed the account and the assertion can fail. A local
+  is now substituted only when its initializer is a compile-time constant, or
+  when no state-changing op lies between the binding and the assertion. The
+  snapshot shape accounted for 669 of the 693 RG09 findings on the pinned
+  Solana corpus, all 669 in one source; RG09 is now silent on it. A constant
+  local such as `let a = 1; assert_eq!(a, 1)` is still reported. Covered by
+  `tests/rg09_state_change.rs`, the RG09 snapshot fixtures in Rust, TypeScript
+  and Solidity, and a property test that inserts a state-changing call between
+  the binding and the assertion.
 - **RG02 now sees a privileged prank inside a function of a contract the PoC
   defines in its own file.** `op.act()` where `act` does
   `vm.prank(owner); vault.setFee(0)` used to stop at the external call, so only

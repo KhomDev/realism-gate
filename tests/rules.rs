@@ -366,6 +366,15 @@ fn rust_rg09_tautological_assertion() {
 }
 
 #[test]
+fn rust_rg09_pure_locals_after_a_transaction_still_fire() {
+    // A1: substituting a constant local is sound even across a transaction.
+    expect(
+        "tests/fixtures/bad/RG09_pure_locals.rs",
+        &[("RG09", Warn, 26), ("RG09", Warn, 27)],
+    );
+}
+
+#[test]
 fn rust_rg10_no_baseline() {
     expect(
         "tests/fixtures/bad/RG10_no_baseline.rs",

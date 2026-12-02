@@ -1107,14 +1107,73 @@ fn const_value(env: &Env<'_>, e: &Expr, depth: usize) -> Option<ConstVal> {
     }
 }
 
+/// The trace op that binds `name` to the very expression `value`.
+fn binding_op(ctx: &Ctx<'_, '_>, name: &str, value: &Expr) -> Option<usize> {
+    ctx.trace.ops.iter().position(|op| {
+        matches!(
+            &op.kind,
+            OpKind::Assign { target, value: Some(v) } if target == name && std::ptr::eq(*v, value)
+        )
+    })
+}
+
+/// Every call expression inside `e`.
+fn calls_in(e: &Expr, out: &mut BTreeSet<*const Expr>) {
+    if matches!(e.kind, ExprKind::Call { .. }) {
+        out.insert(e as *const Expr);
+    }
+    for c in e.children() {
+        calls_in(c, out);
+    }
+}
+
+/// Whether any op strictly between `from` and `to` can change program state.
+/// Conservative by design: every call counts, except the calls that are part
+/// of the binding or of the assertion themselves, and an assignment counts
+/// unless its value is a compile-time constant. The window is what makes
+/// snapshotting safe. When in doubt, do not substitute: a missed tautology is
+/// cheaper than a false "cannot fail".
+fn state_changes_between(
+    ctx: &Ctx<'_, '_>,
+    from: usize,
+    to: usize,
+    inert: &BTreeSet<*const Expr>,
+) -> bool {
+    ctx.trace.ops[from + 1..to].iter().any(|op| match &op.kind {
+        OpKind::Call(c) => !inert.contains(&(c.expr as *const Expr)),
+        OpKind::Assign { value, .. } => value.is_some_and(|v| !ctx.env.is_constant(v)),
+    })
+}
+
 /// The text of `e`, or of the one value a local is assigned. `stolen` and
 /// `100 * LAMPORTS_PER_SOL` are the same expression when `stolen` has exactly
 /// one assignment, even though a library constant inside it is not a literal.
-fn resolved_text(env: &Env<'_>, e: &Expr) -> Option<String> {
+///
+/// Substituting a local for its initializer is only sound when re-evaluating
+/// the initializer at the assertion yields the value the local holds. That is
+/// false for a state read taken before a transaction: `let before =
+/// svm.get_account(&market).unwrap(); send(..); assert_eq!(svm.get_account(
+/// &market).unwrap(), before)` compares two reads of a value that the
+/// transaction may have changed. Substitution is allowed only when the
+/// initializer is a constant, or when no state-changing op lies between the
+/// binding and the assertion.
+fn resolved_text(
+    ctx: &Ctx<'_, '_>,
+    e: &Expr,
+    at: usize,
+    assert_calls: &BTreeSet<*const Expr>,
+) -> Option<String> {
     if let ExprKind::Ident(name) = &e.kind
-        && let Some([one]) = env.assigns.get(name).map(Vec::as_slice)
+        && let Some([one]) = ctx.env.assigns.get(name).map(Vec::as_slice)
     {
-        return Some(compact(&one.text));
+        let pure = ctx.env.is_constant(one);
+        let mut inert = assert_calls.clone();
+        calls_in(one, &mut inert);
+        let unchanged = binding_op(ctx, name, one)
+            .is_some_and(|from| from < at && !state_changes_between(ctx, from, at, &inert));
+        if pure || unchanged {
+            return Some(compact(&one.text));
+        }
     }
     Some(compact(&e.text))
 }
@@ -1136,13 +1195,20 @@ fn const_compare(op: &str, a: &ConstVal, b: &ConstVal) -> Option<bool> {
 /// An assertion that **always passes** because both sides are statically known.
 /// The operator matters: `assert_eq!(1, 1)` is a tautology, `assert_eq!(1, 0)`
 /// always fails and is a different defect, and `assert_ne!(1, 0)` always passes.
-fn tautology_of_pair(env: &Env<'_>, a: &Expr, b: &Expr, op: &str) -> Option<String> {
-    if resolved_text(env, a) == resolved_text(env, b) {
+fn tautology_of_pair(
+    ctx: &Ctx<'_, '_>,
+    a: &Expr,
+    b: &Expr,
+    op: &str,
+    at: usize,
+    assert_calls: &BTreeSet<*const Expr>,
+) -> Option<String> {
+    if resolved_text(ctx, a, at, assert_calls) == resolved_text(ctx, b, at, assert_calls) {
         // `x == x` always passes; `x != x` and `x < x` always fail.
         return matches!(op, "==" | "<=" | ">=")
             .then(|| format!("both sides are `{}`", compact(&a.text)));
     }
-    let (a_val, b_val) = (const_value(env, a, 0), const_value(env, b, 0));
+    let (a_val, b_val) = (const_value(ctx.env, a, 0), const_value(ctx.env, b, 0));
     let (Some(a_val), Some(b_val)) = (a_val, b_val) else {
         // Two named constants may or may not be equal. Without evaluating
         // them, do not claim the assertion cannot fail.
@@ -1158,16 +1224,21 @@ fn tautology_of_pair(env: &Env<'_>, a: &Expr, b: &Expr, op: &str) -> Option<Stri
     None
 }
 
-fn tautology_of_condition(env: &Env<'_>, cond: &Expr) -> Option<String> {
+fn tautology_of_condition(
+    ctx: &Ctx<'_, '_>,
+    cond: &Expr,
+    at: usize,
+    assert_calls: &BTreeSet<*const Expr>,
+) -> Option<String> {
     match &cond.kind {
         ExprKind::Lit(Lit::Bool(true)) => Some("the condition is the literal `true`".to_string()),
         // `assert.ok(false)` after a call that should have thrown always
         // fails: it is a deliberate failure, not a tautology.
         ExprKind::Lit(Lit::Bool(false)) => None,
         ExprKind::Binary(l, op, r) if COMPARE_OPS.contains(&op.as_str()) => {
-            tautology_of_pair(env, l, r, op)
+            tautology_of_pair(ctx, l, r, op, at, assert_calls)
         }
-        _ => match const_value(env, cond, 0) {
+        _ => match const_value(ctx.env, cond, 0) {
             Some(ConstVal::Bool(true)) => Some(format!("`{}` is a constant", compact(&cond.text))),
             Some(ConstVal::Num(n)) if n != 0.0 => {
                 Some(format!("`{}` is a constant", compact(&cond.text)))
@@ -1187,16 +1258,20 @@ fn tautological_assertion(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
             continue;
         }
         let base = c.name.strip_prefix("debug_").unwrap_or(&c.name);
+        let mut assert_calls = BTreeSet::new();
+        for a in c.args {
+            calls_in(a, &mut assert_calls);
+        }
         let reason = match base {
             "assert" => c
                 .args
                 .first()
-                .and_then(|cond| tautology_of_condition(ctx.env, cond)),
+                .and_then(|cond| tautology_of_condition(ctx, cond, i, &assert_calls)),
             "assert_eq" if c.args.len() >= 2 => {
-                tautology_of_pair(ctx.env, &c.args[0], &c.args[1], "==")
+                tautology_of_pair(ctx, &c.args[0], &c.args[1], "==", i, &assert_calls)
             }
             "assert_ne" if c.args.len() >= 2 => {
-                tautology_of_pair(ctx.env, &c.args[0], &c.args[1], "!=")
+                tautology_of_pair(ctx, &c.args[0], &c.args[1], "!=", i, &assert_calls)
             }
             _ => None,
         };

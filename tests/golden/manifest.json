@@ -2,9 +2,9 @@
   "description": "Golden output of the realism-gate CLI over the committed fixture tree. Produced by tests/golden/generate.py from the pre-split binary; tests/golden.rs re-runs every case and compares stdout bytes and exit codes.",
   "generator": "tests/golden/generate.py",
   "generated_from_commit": "",
-  "binary_sha256": "b444cd5742b4adccb941701a86dd3b06886742dbdd3a6cb2410a8f426d90b46f",
+  "binary_sha256": "d2e2bd2b4e1e146cf0f3030dcc829559c422a3666104082e898337fcf0fef188",
   "tool_version": "1.5.3",
-  "case_count": 169,
+  "case_count": 173,
   "cases": [
     {
       "argv": [
@@ -15,8 +15,8 @@
         "json"
       ],
       "exit": 0,
-      "stdout_sha256": "c0845295ad0cb1384ab007bea002b1e125c38e6b59af91234163e8caa6d783e4",
-      "stdout_bytes": 47495,
+      "stdout_sha256": "e146a70206428501131711ff6d448766b53ee93fb92bdca27d7969a65389372b",
+      "stdout_bytes": 48908,
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "stderr_bytes": 0,
       "compare_stderr": true
@@ -30,8 +30,8 @@
         "sarif"
       ],
       "exit": 0,
-      "stdout_sha256": "08294d083c311d95be8b26b4fa8d762080e14fc8c98afb83e49ea8f4d8655c3c",
-      "stdout_bytes": 91798,
+      "stdout_sha256": "fe7f1a55e6016239d51a967ec04350644fa9dd8851fc9c61737c51bd4c9ed261",
+      "stdout_bytes": 94105,
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "stderr_bytes": 0,
       "compare_stderr": true
@@ -377,7 +377,7 @@
         "json"
       ],
       "exit": 0,
-      "stdout_sha256": "0ead4486d097bcb099d35a7df3385bd11ca0c6a11f2965c936394a5c087f7ebc",
+      "stdout_sha256": "6df6833b1cc38994800c6e5a311143478662c19c92184581a8cdd3f1b276d815",
       "stdout_bytes": 347,
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "stderr_bytes": 0,
@@ -1279,6 +1279,21 @@
     {
       "argv": [
         "check",
+        "tests/fixtures/bad/RG09_pure_locals.rs",
+        "--no-declaration",
+        "--format",
+        "json"
+      ],
+      "exit": 0,
+      "stdout_sha256": "d45329646f076a25612379ed4616c2c26e0a66c221b05dbc8570c60780e13c95",
+      "stdout_bytes": 1759,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "compare_stderr": true
+    },
+    {
+      "argv": [
+        "check",
         "tests/fixtures/bad/RG09_tautological_assertion.rs",
         "--no-declaration",
         "--format",
@@ -2060,6 +2075,51 @@
       "argv": [
         "check",
         "tests/fixtures/good/RG09_false_comparison.ts",
+        "--no-declaration",
+        "--format",
+        "json"
+      ],
+      "exit": 0,
+      "stdout_sha256": "886ca08ae4534563dd35efd7d50b5a4a1de26f2ef34fe2cd8bd89f86bc6fe4fd",
+      "stdout_bytes": 344,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "compare_stderr": true
+    },
+    {
+      "argv": [
+        "check",
+        "tests/fixtures/good/RG09_snapshot_state_change.rs",
+        "--no-declaration",
+        "--format",
+        "json"
+      ],
+      "exit": 0,
+      "stdout_sha256": "886ca08ae4534563dd35efd7d50b5a4a1de26f2ef34fe2cd8bd89f86bc6fe4fd",
+      "stdout_bytes": 344,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "compare_stderr": true
+    },
+    {
+      "argv": [
+        "check",
+        "tests/fixtures/good/RG09_snapshot_state_change.t.sol",
+        "--no-declaration",
+        "--format",
+        "json"
+      ],
+      "exit": 0,
+      "stdout_sha256": "886ca08ae4534563dd35efd7d50b5a4a1de26f2ef34fe2cd8bd89f86bc6fe4fd",
+      "stdout_bytes": 344,
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_bytes": 0,
+      "compare_stderr": true
+    },
+    {
+      "argv": [
+        "check",
+        "tests/fixtures/good/RG09_snapshot_state_change.ts",
         "--no-declaration",
         "--format",
         "json"
