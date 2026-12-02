@@ -1888,3 +1888,119 @@ pub fn drives_harness(trace: &Trace<'_>) -> bool {
             .is_some_and(|c| super::harness::event(c).is_some())
     }) || (trace.dialect == Dialect::Rust && trace.calls().any(|(_, _, c)| is_program_call(c)))
 }
+
+#[cfg(test)]
+mod phase_and_tautology_tests {
+    use super::*;
+    use rg_model::project::Project;
+
+    fn with_trace(path: &str, src: &str, f: impl FnOnce(&Trace<'_>)) {
+        let project = Project::from_sources(&[(path, src)]);
+        let file = project.units[0].solana.as_ref().expect("a solana file");
+        let scopes = super::super::trace::Scopes::new(&project);
+        let test = file.functions.iter().find(|f| f.test).expect("a test");
+        let tr = super::super::trace::build(&scopes, 0, test);
+        f(&tr);
+    }
+
+    fn raws(path: &str, src: &str) -> Vec<Raw> {
+        let project = Project::from_sources(&[(path, src)]);
+        let file = project.units[0].solana.as_ref().expect("a solana file");
+        let scopes = super::super::trace::Scopes::new(&project);
+        let test = file.functions.iter().find(|f| f.test).expect("a test");
+        let tr = super::super::trace::build(&scopes, 0, test);
+        let env = Env::new(&project, &tr);
+        let declared = crate::solana::Declared::default();
+        let ctx = Ctx::new(&project, &tr, &env, "test", None, &declared);
+        check_test(&ctx)
+    }
+
+    #[test]
+    fn a_harness_event_alone_drives_a_test() {
+        with_trace(
+            "tests/t.rs",
+            r#"
+            #[test]
+            fn test_a() {
+                let mut svm = LiteSVM::new();
+                svm.airdrop(&attacker.pubkey(), 1).unwrap();
+            }
+            "#,
+            |tr| assert!(drives_harness(tr), "an airdrop is a harness event"),
+        );
+    }
+
+    #[test]
+    fn a_direct_program_call_alone_drives_a_rust_test() {
+        with_trace(
+            "tests/t.rs",
+            r#"
+            #[test]
+            fn test_a() {
+                let result = crate::instruction::set_admin(&attacker, 1);
+                assert!(result.is_ok());
+            }
+            "#,
+            |tr| assert!(drives_harness(tr), "a direct program call is a PoC"),
+        );
+    }
+
+    #[test]
+    fn a_typescript_unknown_call_with_no_harness_event_is_not_a_poc() {
+        with_trace(
+            "tests/t.ts",
+            r#"
+            import { Connection } from "@solana/web3.js";
+            it("reads", async () => {
+              helperFn("x");
+            });
+            "#,
+            |tr| {
+                assert_eq!(tr.dialect, Dialect::TypeScript);
+                assert!(
+                    !drives_harness(tr),
+                    "a direct call in TypeScript is not a harness event"
+                );
+            },
+        );
+    }
+
+    #[test]
+    fn a_deliberate_false_assertion_is_not_reported_as_a_tautology() {
+        let out = raws(
+            "tests/t.rs",
+            r#"
+            #[test]
+            fn test_a() {
+                let mut svm = LiteSVM::new();
+                svm.airdrop(&attacker.pubkey(), 1).unwrap();
+                assert!(false);
+                assert!(true);
+            }
+            "#,
+        );
+        let rg09: Vec<&Raw> = out.iter().filter(|r| r.rule == "RG09").collect();
+        assert_eq!(rg09.len(), 1, "only `assert!(true)` is a tautology");
+        assert!(rg09[0].evidence.contains("true"), "{}", rg09[0].evidence);
+    }
+
+    #[test]
+    fn a_constant_division_is_evaluated() {
+        let out = raws(
+            "tests/t.rs",
+            r#"
+            #[test]
+            fn test_a() {
+                let mut svm = LiteSVM::new();
+                svm.airdrop(&attacker.pubkey(), 1).unwrap();
+                assert_eq!(4 / 2, 2);
+            }
+            "#,
+        );
+        assert!(
+            out.iter().any(|r| r.rule == "RG09"),
+            "4 / 2 == 2 is statically true: {:?}",
+            out
+        );
+    }
+}

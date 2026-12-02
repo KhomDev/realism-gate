@@ -27,6 +27,12 @@ realism-report*.sarif
 # --- build / tooling ---------------------------------------------------------
 target/
 mutants.out/
+mutants/
+mutants-*.log
+mutants-*-done.txt
+eval/recall/sample-rg0910.jsonl
+eval/recall/sample-extra.jsonl
+eval/recall/*.log
 fuzz/artifacts/
 dist/
 __pycache__/
@@ -41,3 +47,6 @@ tmp/
 .idea/
 .DS_Store
 Thumbs.db
+
+eval/recall/tmp*/
+eval/recall/sample-rg09.jsonl

@@ -339,3 +339,56 @@ fn both_binaries_behave_identically() {
         .unwrap();
     assert_eq!(a.stdout, b.stdout);
 }
+
+#[test]
+fn mutate_is_hidden_and_writes_a_manifest() {
+    // The development-only harness is not part of the CLI surface.
+    let help = stdout(&run(&["--help"]));
+    assert!(!help.contains("mutate"), "{help}");
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("exploit.ts");
+    std::fs::write(
+        &file,
+        "import * as anchor from \"@coral-xyz/anchor\";\nit(\"drains\", async () => {\n  await program.methods.drain().rpc();\n  assert.equal(after, before);\n});\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_realism-gate"))
+        .args(["mutate"])
+        .arg(&file)
+        .args(["--rule", "RG09"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", stderr(&out));
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).expect("a manifest");
+    assert_eq!(json["rule"], "RG09");
+    assert_eq!(json["mutants"][0]["valid"], true);
+    assert!(
+        json["mutants"][0]["source"]
+            .as_str()
+            .unwrap()
+            .contains("assert.equal(after, after)")
+    );
+}
+
+#[test]
+fn mutate_refuses_a_base_that_already_raises_the_rule() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("exploit.ts");
+    std::fs::write(
+        &file,
+        "import * as anchor from \"@coral-xyz/anchor\";\nit(\"drains\", async () => {\n  await program.methods.drain().rpc();\n});\n",
+    )
+    .unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_realism-gate"))
+        .args(["mutate"])
+        .arg(&file)
+        .args(["--rule", "RG08"])
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(
+        stderr(&out).contains("already raises RG08"),
+        "{}",
+        stderr(&out)
+    );
+}

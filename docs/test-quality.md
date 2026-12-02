@@ -81,6 +81,15 @@ quote its summary; until then this page claims no 1.0.4 coverage number.
 `src/verify_fix.rs`, so the listed count is higher; the job below prints the
 current number and the outcomes.
 
+### Workspace baseline, 2026-12-02
+
+`eval/mutation/BASELINE.md` records the per-crate runs and the exact commands.
+The headline: `rg-rules` was measured completely (1,185 mutants with an
+outcome, 88.5% survived) with the crate's own tests only, which is an upper
+bound because the rule behaviour is tested from the root integration tests.
+`rg-exec`, `rg-render` and the remaining `rg-model` shards were measured in the
+same pass; the file records what completed and what did not.
+
 **Weekly measurement, not a gate.** `.github/workflows/mutants.yml` runs its
 own `workflow_dispatch`/Monday 04:17 UTC schedule (the regular `ci.yml` does
 not run on a schedule) over the rule, claim, bind and verify-fix files with

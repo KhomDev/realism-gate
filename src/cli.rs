@@ -74,6 +74,26 @@ pub enum Command {
     VerifyFix(VerifyArgs),
     /// Write a commented claims template from a finding's headings and citations.
     InitClaims(InitClaimsArgs),
+    /// Development-only: write a mutant of one PoC for the recall harness.
+    ///
+    /// Not part of the supported interface. It reads the tool's own model and
+    /// edits one assertion, baseline read or fork, then proves the mutant
+    /// parses and raises the target rule. See `src/mutate.rs`.
+    #[command(hide = true)]
+    Mutate(MutateArgs),
+}
+
+#[derive(clap::Args, Debug)]
+pub struct MutateArgs {
+    /// The PoC file to mutate.
+    pub file: PathBuf,
+    /// The rule the mutant must raise (RG08, RG09, RG10 or RG11).
+    #[arg(long)]
+    pub rule: String,
+    /// A directory to write the mutant files into. Default: print the JSON
+    /// manifest (with the sources inlined) to stdout.
+    #[arg(long, value_name = "DIR")]
+    pub out: Option<PathBuf>,
 }
 
 #[derive(clap::Args, Debug)]
@@ -298,6 +318,7 @@ pub fn run(cli: Cli) -> Result<ExitCode, String> {
         }
         Command::VerifyFix(args) => verify_fix_cmd(args),
         Command::InitClaims(args) => init_claims_cmd(args),
+        Command::Mutate(args) => mutate_cmd(args),
         Command::Init { force } => {
             let path = Path::new(declaration::FILE_NAME);
             if path.exists() && !force {
@@ -879,6 +900,73 @@ fn check(args: CheckArgs) -> Result<ExitCode, String> {
 
 /// The repo under review: the git toplevel of `cwd`, or `cwd` when it is not
 /// a checkout. Policy files inside it are the target's, and are not applied.
+/// The development-only mutation harness. It is hidden from `--help` and its
+/// output is not part of the stable interface.
+fn mutate_cmd(args: MutateArgs) -> Result<ExitCode, String> {
+    let rule: &'static str = match args.rule.as_str() {
+        "RG08" => "RG08",
+        "RG09" => "RG09",
+        "RG10" => "RG10",
+        "RG11" => "RG11",
+        other => {
+            return Err(format!(
+                "--rule {other}: no mutate operator; the harness covers RG08-RG11"
+            ));
+        }
+    };
+    let source =
+        std::fs::read_to_string(&args.file).map_err(|e| format!("{}: {e}", args.file.display()))?;
+    let path = args.file.to_string_lossy().replace('\\', "/");
+    let found = crate::mutate::mutants(&path, &source, rule)?;
+    let mut manifest = Vec::new();
+    for (i, mutant) in found.iter().enumerate() {
+        let mut entry = serde_json::json!({
+            "rule": mutant.rule,
+            "operator": mutant.operator,
+            "test": mutant.test,
+            "line": mutant.line,
+            "valid": mutant.valid,
+            "tool_fires": mutant.tool_fires,
+            "reason": mutant.reason,
+        });
+        if mutant.source.is_empty() {
+            manifest.push(entry);
+            continue;
+        }
+        if let Some(dir) = &args.out {
+            std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+            let stem = args
+                .file
+                .file_stem()
+                .and_then(|s| s.to_str())
+                .unwrap_or("mutant");
+            let ext = args
+                .file
+                .extension()
+                .and_then(|s| s.to_str())
+                .unwrap_or("txt");
+            let name = format!("{stem}-{rule}-{i}.{ext}");
+            let written = dir.join(&name);
+            std::fs::write(&written, &mutant.source)
+                .map_err(|e| format!("{}: {e}", written.display()))?;
+            entry["mutant"] = serde_json::Value::String(name);
+        } else {
+            entry["source"] = serde_json::Value::String(mutant.source.clone());
+        }
+        manifest.push(entry);
+    }
+    println!(
+        "{}",
+        serde_json::to_string_pretty(&serde_json::json!({
+            "file": path,
+            "rule": rule,
+            "mutants": manifest,
+        }))
+        .expect("manifest serializes")
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
 fn policy_root(cwd: &Path) -> PathBuf {
     let out = crate::git::command(cwd)
         .args(["rev-parse", "--show-toplevel"])
@@ -1299,14 +1387,21 @@ mod policy_path_tests {
 
     #[test]
     fn casing_is_ignored_exactly_when_the_file_system_ignores_it() {
-        let (_dir, root) = repo_tree();
-        let flipped_name = flip_ascii_case("policy.yaml").unwrap();
-        let flipped = root.join(&flipped_name);
+        let (dir, root) = repo_tree();
+        // Flip the case of the directory that holds the policy file, not of
+        // the file: a differently-cased file name under the same directory is
+        // still inside on a case-sensitive file system (the read will fail),
+        // so only the directory spelling tests the comparison.
+        let name = root.file_name().unwrap().to_str().unwrap();
+        let flipped_root = root.with_file_name(flip_ascii_case(name).unwrap());
+        let flipped = flipped_root.join("policy.yaml");
+        let insensitive = fs_is_case_insensitive(&root);
         assert_eq!(
             is_inside(&flipped, &root),
-            fs_is_case_insensitive(&root),
+            insensitive,
             "the comparison must follow the file system, not cfg"
         );
+        let _ = dir;
     }
 
     #[cfg(unix)]

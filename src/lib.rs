@@ -32,6 +32,7 @@ pub mod declaration;
 pub mod engine;
 mod git;
 pub mod mcp;
+pub mod mutate;
 pub mod suppress;
 
 pub use rg_exec as verify_fix;
