@@ -118,6 +118,26 @@ pub fn check_test(
     Some(rules::check_test(&ctx))
 }
 
+/// Whether [`check_test`] runs the rules on `test` at all: it is not setup for
+/// the tests after it, and it drives a Solana harness or calls program code.
+/// A development harness that edits tests (`realism-gate mutate`) must only
+/// edit tests the rules read, or it counts a deliberate silence as a miss.
+pub fn is_checked_test(
+    project: &Project,
+    scopes: &trace::Scopes<'_>,
+    suite: &Suite<'_>,
+    test: &ir::Function,
+    declared: &Declared,
+) -> bool {
+    if is_setup_for_later_tests(project, suite, test) {
+        return false;
+    }
+    let tr = trace::build(scopes, suite.unit, test);
+    let env = env::Env::new(project, &tr);
+    let ctx = rules::Ctx::new(project, &tr, &env, &suite.name, None, declared);
+    rules::uses_harness(&ctx)
+}
+
 /// Builds the exploit model of every checked test, for `--dump-model`.
 ///
 /// The same tests `check` would model are included: a test that drives no
