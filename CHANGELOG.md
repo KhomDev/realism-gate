@@ -10,6 +10,15 @@ may change in any minor release.
 
 ### Fixed
 
+- **A policy file inside the repository is refused regardless of path
+  casing on Windows.** `--declaration` and `--config` must live outside the
+  tree under review, but the containment check compared paths
+  case-sensitively. `git rev-parse --show-toplevel` reports the on-disk
+  casing while the process's current directory can be spelled differently, so
+  entering the checkout with a different case (for example `desktop` for
+  `Desktop`) let a `realism.yaml` inside the repository be applied. The check
+  now compares case-insensitively on Windows. Covered by
+  `policy_path_tests` in `src/cli.rs`.
 - **RG02 now sees a privileged prank inside a function of a contract the PoC
   defines in its own file.** `op.act()` where `act` does
   `vm.prank(owner); vault.setFee(0)` used to stop at the external call, so only

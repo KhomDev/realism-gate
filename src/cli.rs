@@ -885,7 +885,27 @@ fn policy_root(cwd: &Path) -> PathBuf {
 fn is_inside(path: &Path, root: &Path) -> bool {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let root = std::path::absolute(root).unwrap_or_else(|_| root.to_path_buf());
-    path.starts_with(&root)
+    starts_with_path(&path, &root)
+}
+
+/// Whether `path` is `root` or lies under it. On Windows the comparison is
+/// case-insensitive: the path of the checkout comes from `git rev-parse
+/// --show-toplevel` in the on-disk casing, while the process's current
+/// directory can be spelled differently, and `Path::starts_with` is
+/// case-sensitive. Without this, a `--declaration` or `--config` file inside
+/// the repo was accepted whenever the two spellings differed — the check could
+/// be bypassed by changing the case of the path used to enter the checkout.
+#[cfg(windows)]
+fn starts_with_path(path: &Path, root: &Path) -> bool {
+    let normal = |p: &Path| p.to_string_lossy().replace('/', "\\").to_ascii_lowercase();
+    let path = normal(path);
+    let root = normal(root).trim_end_matches('\\').to_string();
+    path == root || path.starts_with(&format!("{root}\\"))
+}
+
+#[cfg(not(windows))]
+fn starts_with_path(path: &Path, root: &Path) -> bool {
+    path.starts_with(root)
 }
 
 fn ensure_outside(path: &Path, root: &Path, flag: &str) -> Result<(), String> {
@@ -1093,5 +1113,47 @@ mod load_tests {
             "the helper was wrapped as a test"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod policy_path_tests {
+    use super::is_inside;
+    use std::path::Path;
+
+    #[test]
+    fn a_repo_path_is_inside_whatever_the_casing() {
+        #[cfg(windows)]
+        {
+            assert!(is_inside(
+                Path::new(r"C:\work\Example\Repo\tests\policy.yaml"),
+                Path::new(r"C:\work\Example\Repo")
+            ));
+            // The spelling that bypassed the check: `git rev-parse` reports
+            // the on-disk casing, the process cwd another.
+            assert!(is_inside(
+                Path::new(r"C:\work\Example\repo\tests\policy.yaml"),
+                Path::new("C:/work/Example/Repo")
+            ));
+        }
+        #[cfg(not(windows))]
+        assert!(is_inside(
+            Path::new("/srv/example/repo/tests/policy.yaml"),
+            Path::new("/srv/example/repo")
+        ));
+    }
+
+    #[test]
+    fn a_sibling_with_the_same_prefix_is_outside() {
+        #[cfg(windows)]
+        assert!(!is_inside(
+            Path::new(r"C:\work\Example\RepoX\policy.yaml"),
+            Path::new(r"C:\work\Example\Repo")
+        ));
+        #[cfg(not(windows))]
+        assert!(!is_inside(
+            Path::new("/srv/example/repo-x/policy.yaml"),
+            Path::new("/srv/example/repo")
+        ));
     }
 }
