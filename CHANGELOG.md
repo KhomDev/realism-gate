@@ -8,6 +8,8 @@ may change in any minor release.
 
 ## [Unreleased]
 
+## [1.5.8] - 2026-12-02
+
 ### Fixed
 
 - **The policy-file containment check resolves symlinks, junctions and `..`,
@@ -24,6 +26,30 @@ may change in any minor release.
   outside into the repo, a Windows junction, `..` in both directions, a
   sibling with the same prefix, and a casing variant checked against the
   probe. `SECURITY.md` now states the threat model of the check.
+
+- **RG02 is silent on a file the tool, not the author, made a test.** The same
+  rule RG08 has had since 1.5.7: a top-level script or an unasked fragment has no
+  `it()`/`#[test]`; the frontend supplies the boundary, and RG02 no longer
+  judges the "test" it drew. No finding changes on the 708 `.rs`/`.ts` files of
+  the solana-poc-v6 corpus (319 findings before and after). Covered by
+  `tests/typescript.rs`.
+- **`rg-frontend-rust` is republished as 1.5.1.** The syn 3 match-guard change
+  was in the 1.5.7 tag but the crate stayed at 1.5.0, so crates.io served the
+  old source under that number. `scripts/check-crate-versions.sh` now fails the
+  release `verify` job when a crate's source changed under an unchanged version.
+
+### Added
+
+- **`realism-gate mutate`** (hidden, development only): generates structural
+  mutants of a PoC test (drop an assertion, make it same-valued, drop a
+  baseline, unpin a fork) for the recall harness in `eval/recall`. It does not
+  change `check` output. The harness was corrected after review
+  (`eval/recall/AMENDMENT-R4-2026-12-02.md`, `eval/recall/R4-FINDINGS.md`):
+  negated assertions and matcher chains are no longer rewritten, tests the
+  rules do not read are refused and counted, and every miss is read before a
+  number is reported. Also `eval/blindspot`, 34 hand-built blind-spot cases.
+- `rg-model` 1.5.8 and `rg-rules` 1.5.8 republish with a test and the RG02 change
+  respectively; `rg-model` has no behaviour change.
 
 ## [1.5.7] - 2026-12-02
 
@@ -1392,7 +1418,8 @@ First release.
 - A pinned public-corpus benchmark (`scripts/bench-corpus.sh`,
   `bench/defihacklabs.json`, `docs/benchmark.md`), re-measured in CI.
 
-[Unreleased]: https://github.com/KhomDev/realism-gate/compare/v1.5.7...HEAD
+[Unreleased]: https://github.com/KhomDev/realism-gate/compare/v1.5.8...HEAD
+[1.5.8]: https://github.com/KhomDev/realism-gate/compare/v1.5.7...v1.5.8
 [1.5.7]: https://github.com/KhomDev/realism-gate/compare/v1.5.6...v1.5.7
 [1.5.6]: https://github.com/KhomDev/realism-gate/compare/v1.5.5...v1.5.6
 [1.5.5]: https://github.com/KhomDev/realism-gate/compare/v1.5.4...v1.5.5
