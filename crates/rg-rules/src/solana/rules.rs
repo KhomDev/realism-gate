@@ -391,6 +391,14 @@ fn privileged_signer(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     if ctx.control {
         return;
     }
+    // The test boundary is the tool's (a top-level script, or a fragment it
+    // wrapped unasked): the author never claimed this script is an exploit,
+    // so "the exploit is signed by the admin" says nothing about the PoC. A
+    // setup script signed by the admin is the intended shape. Same reasoning
+    // as RG08 (D5).
+    if ctx.trace.test.synthetic {
+        return;
+    }
     let env = ctx.env;
     for step in ctx.model.steps.iter().filter(|step| {
         step.kind == StepKind::Transaction && step.phase == Phase::Exploit && !step.library
