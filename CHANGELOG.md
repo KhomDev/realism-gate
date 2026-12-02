@@ -10,6 +10,18 @@ may change in any minor release.
 
 ### Fixed
 
+- **RG02 now sees a privileged prank inside a function of a contract the PoC
+  defines in its own file.** `op.act()` where `act` does
+  `vm.prank(owner); vault.setFee(0)` used to stop at the external call, so only
+  RG08 fired. RG02 now reads that function's body (and same-contract calls it
+  makes) for a sender switch to a privileged address, and reports it at the
+  prank's own line. Only contracts defined in the test's own file are read; an
+  imported dependency's body is never followed. RG02 is the only rule that
+  changes: the test's other findings do not move. Covered by
+  `privileged_address_aliased_through_a_helper_contract` in
+  `tests/adversarial.rs` (previously `#[ignore]`d). The golden manifest is
+  byte-identical, and the corpus counts are unchanged (no committed fixture,
+  DeFiHackLabs file or DeFiVulnLabs file has this shape).
 - **A privileged prank reached through `abi.encode`/`abi.decode` is reported as
   RG02.** `address who = abi.decode(abi.encode(admin), (address)); vm.prank(who)`
   was not treated as a prank to the privileged `admin`: the identity pass

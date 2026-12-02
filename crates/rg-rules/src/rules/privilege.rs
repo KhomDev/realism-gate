@@ -5,8 +5,8 @@ use crate::finding::Severity;
 use crate::identity::{
     Class, compact, is_attacker_name, is_helper_name, is_mock_name, is_privileged_getter, key,
 };
-use crate::ir::ExprKind;
-use crate::trace::{CallClass, OpKind, Phase};
+use crate::ir::{Contract, Expr, ExprKind, Function, Stmt, StmtKind};
+use crate::trace::{CHEAT_RECEIVERS, CallClass, OpKind, Phase};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Methods that give a contract's control to someone else, or give it up.
@@ -248,6 +248,158 @@ pub fn privileged_step_in_exploit(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
                 .map(|c| snippet(&c.expr.text, 120))
                 .unwrap_or_default(),
         });
+    }
+    helper_contract_pranks(ctx, out);
+}
+
+/// RG02 supplement: a privileged prank inside a function of a contract the PoC
+/// defines in its own file, called from the exploit. The trace does not inline
+/// another contract's body (that is the architecture's external-code
+/// boundary), so the function is read here instead. Only contracts defined in
+/// the test's own file are read; an imported dependency is never followed.
+fn helper_contract_pranks<'p>(ctx: &Ctx<'p, '_>, out: &mut Vec<Raw>) {
+    let unit = ctx.test_unit;
+    let Some(file) = ctx.project.units.get(unit) else {
+        return;
+    };
+    let suite: BTreeSet<&str> = ctx
+        .suite
+        .linear
+        .iter()
+        .map(|l| l.contract.name.as_str())
+        .collect();
+    let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
+    let mut found: Vec<(String, &'p Expr, String)> = Vec::new();
+    for op in &ctx.trace.ops {
+        if !op.phase.is_exploit() {
+            continue;
+        }
+        let Some(call) = op.call() else { continue };
+        if call.class != CallClass::External {
+            continue;
+        }
+        for contract in &file.contracts {
+            if suite.contains(contract.name.as_str()) {
+                continue;
+            }
+            if let Some(f) = contract.function(&call.method) {
+                scan_helper_function(ctx, unit, contract, f, 0, &mut seen, &mut found);
+            }
+        }
+    }
+    for (k, e, helper) in found {
+        out.push(Raw {
+            rule: "RG02",
+            severity: Severity::Warn,
+            unit,
+            pos: e.pos,
+            message: format!(
+                "The exploit runs a step as `{k}`: the prank is inside `{helper}`, a contract this PoC defines. An attacker cannot sign as this address. Declare the role in an operator realism.yaml outside the repo under review if the claim relies on that role acting."
+            ),
+            evidence: snippet(&e.text, 120),
+        });
+    }
+}
+
+fn scan_helper_function<'p>(
+    ctx: &Ctx<'p, '_>,
+    unit: usize,
+    contract: &'p Contract,
+    f: &'p Function,
+    depth: usize,
+    seen: &mut BTreeSet<(String, String)>,
+    out: &mut Vec<(String, &'p Expr, String)>,
+) {
+    if depth > 6 || !seen.insert((contract.name.clone(), f.name.clone())) {
+        return;
+    }
+    if let Some(body) = &f.body {
+        for stmt in body {
+            scan_helper_stmt(ctx, unit, contract, stmt, depth, seen, out);
+        }
+    }
+    seen.remove(&(contract.name.clone(), f.name.clone()));
+}
+
+fn scan_helper_stmt<'p>(
+    ctx: &Ctx<'p, '_>,
+    unit: usize,
+    contract: &'p Contract,
+    stmt: &'p Stmt,
+    depth: usize,
+    seen: &mut BTreeSet<(String, String)>,
+    out: &mut Vec<(String, &'p Expr, String)>,
+) {
+    match &stmt.kind {
+        StmtKind::Expr(e) => scan_helper_expr(ctx, unit, contract, e, depth, seen, out),
+        StmtKind::Decl { init: Some(e), .. } => {
+            scan_helper_expr(ctx, unit, contract, e, depth, seen, out);
+        }
+        StmtKind::Emit { args, .. } => {
+            for a in args {
+                scan_helper_expr(ctx, unit, contract, a, depth, seen, out);
+            }
+        }
+        StmtKind::Return(Some(e)) => scan_helper_expr(ctx, unit, contract, e, depth, seen, out),
+        _ => {}
+    }
+}
+
+fn scan_helper_expr<'p>(
+    ctx: &Ctx<'p, '_>,
+    unit: usize,
+    contract: &'p Contract,
+    e: &'p Expr,
+    depth: usize,
+    seen: &mut BTreeSet<(String, String)>,
+    out: &mut Vec<(String, &'p Expr, String)>,
+) {
+    if let ExprKind::Call { callee, args, .. } = &e.kind {
+        if let Some(target) = sender_switch_target(callee, args) {
+            let k = key(target);
+            if !ctx.env.is_attacker(&k)
+                && !ctx.env.declared_privileged.contains(&k)
+                && ctx.env.privileged_expr(target).is_some()
+            {
+                out.push((k, target, contract.name.clone()));
+            }
+        } else if let Some(name) = called_local(callee)
+            && let Some(f) = contract.function(&name)
+        {
+            scan_helper_function(ctx, unit, contract, f, depth + 1, seen, out);
+        }
+    }
+    for child in e.children() {
+        scan_helper_expr(ctx, unit, contract, child, depth, seen, out);
+    }
+}
+
+/// The address a sender-switch call sets for the next call.
+fn sender_switch_target<'p>(callee: &Expr, args: &'p [Expr]) -> Option<&'p Expr> {
+    let is_switch = match &callee.kind {
+        ExprKind::Member(base, method) => {
+            base.as_ident()
+                .is_some_and(|r| CHEAT_RECEIVERS.contains(&r))
+                && matches!(
+                    method.as_str(),
+                    "prank" | "hoax" | "startHoax" | "changePrank"
+                )
+        }
+        ExprKind::Ident(name) => matches!(name.as_str(), "hoax" | "startHoax" | "changePrank"),
+        _ => false,
+    };
+    if is_switch { args.first() } else { None }
+}
+
+/// A call to another function of the same contract, written bare or as
+/// `this.name()`.
+fn called_local(callee: &Expr) -> Option<String> {
+    match &callee.kind {
+        ExprKind::Ident(name) => Some(name.clone()),
+        ExprKind::Member(base, method) if base.as_ident().is_some_and(|r| r == "this") => {
+            Some(method.clone())
+        }
+        _ => None,
     }
 }
 
