@@ -8,6 +8,26 @@ may change in any minor release.
 
 ## [Unreleased]
 
+### Added
+
+- **A test the rules do not read is reported, not dropped in silence.** When
+  `check` skips a Solana test — the frontend read it as setup for the tests
+  after it, or it drives no harness — it now prints a `note`-level
+  `skipped` line per test with the reason, the JSON summary gains a `skipped`
+  count and a top-level `skipped_tests` array (`file`, `suite`, `test`,
+  `reason`), and the text summary counts them (`2 tests, 1 not read`). Before,
+  such a test was silently removed from the test count, so a run on a PoC that
+  calls `initialize` and is misclassified as setup showed `0 findings` with no
+  hint that no rule looked at it. It changes no finding and no exit status:
+  `--fail-on` ignores a skipped note. `check_test` now shares one gate with
+  `rg_rules::solana::gate`, and that gate builds the `Env` with the declared
+  actors, as `check_test` does (review item 5). Covered by
+  `a_setup_test_that_later_tests_build_on_is_their_setup`,
+  `a_test_that_drives_no_harness_is_reported_with_its_reason` and
+  `the_text_report_names_the_skipped_tests_and_the_summary_line` in
+  `tests/typescript.rs`. The 708-file solana-poc-v6 corpus finding count is
+  unchanged (319 = 319, 759 skipped tests now reported).
+
 ## [1.5.8] - 2026-12-02
 
 ### Fixed

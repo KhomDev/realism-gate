@@ -46,6 +46,62 @@ fn a_setup_test_that_later_tests_build_on_is_their_setup() {
     // checked on their own; the exploit is.
     assert_eq!(r.summary.tests, 1);
     assert!(r.findings.is_empty(), "{:?}", r.findings);
+    // The two skipped tests are reported, with the gate's reason, so "0
+    // findings" on them is not read as "clean".
+    assert_eq!(r.summary.skipped, 2, "{:?}", r.skipped_tests);
+    assert_eq!(r.skipped_tests.len(), 2);
+    for t in &r.skipped_tests {
+        assert_eq!(
+            t.reason,
+            "the tool reads this test as setup for the tests after it, not as a PoC"
+        );
+        assert_eq!(t.file, "tests/fixtures/good/AnchorVaultExploit.ts");
+        assert_eq!(t.suite, "vault");
+    }
+    let titles: Vec<&str> = r.skipped_tests.iter().map(|t| t.test.as_str()).collect();
+    assert_eq!(titles, vec!["is initialized", "is funded by the victim"]);
+}
+
+#[test]
+fn a_test_that_drives_no_harness_is_reported_with_its_reason() {
+    // An `it()` with no Solana harness call and no program client: the rule set
+    // does not read it, and now says so at note level instead of dropping it
+    // from the count in silence.
+    let r = source_report(
+        "import * as anchor from \"@coral-xyz/anchor\";\ndescribe(\"p\", () => {\n  it(\"does nothing\", async () => { console.log(anchor.version); });\n});\n",
+    );
+    assert!(r.findings.is_empty(), "{:?}", r.findings);
+    assert_eq!(r.summary.tests, 0);
+    assert_eq!(r.summary.skipped, 1, "{:?}", r.skipped_tests);
+    assert_eq!(
+        r.skipped_tests[0].reason,
+        "the test drives no Solana harness, so the tool does not read it"
+    );
+    assert_eq!(r.skipped_tests[0].test, "does nothing");
+}
+
+#[test]
+fn the_text_report_names_the_skipped_tests_and_the_summary_line() {
+    let r = report(&["tests/fixtures/good/AnchorVaultExploit.ts"]);
+    let text = realism_gate::render::text::render(
+        &r,
+        realism_gate::render::text::TextOptions {
+            fail_on: Some(realism_gate::Severity::Error),
+            ..Default::default()
+        },
+    );
+    assert!(text.contains("1 test, 2 not read"), "{text}");
+    assert!(text.contains("skipped  vault::is initialized"), "{text}");
+    assert!(
+        text.contains("the tool reads this test as setup for the tests after it"),
+        "{text}"
+    );
+    // The skipped notes are not findings: the summary stays at zero.
+    assert!(text.contains("0 errors"), "{text}");
+    assert_eq!(
+        (r.summary.errors, r.summary.warnings, r.summary.notes),
+        (0, 0, 0)
+    );
 }
 
 #[test]

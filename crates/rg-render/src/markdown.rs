@@ -138,6 +138,25 @@ pub fn render(report: &Report, fail_on: Option<Severity>) -> String {
             )
         ));
     }
+    if s.skipped > 0 {
+        out.push_str(&format!(
+            "{} not read: no rule looked at them.\n\n",
+            plural(s.skipped, "test was", "tests were")
+        ));
+        for t in report.skipped_tests.iter().take(MAX_ROWS) {
+            out.push_str(&format!(
+                "- {}: {} — {}\n",
+                code(&t.file),
+                code(&if t.test.is_empty() {
+                    t.suite.clone()
+                } else {
+                    format!("{}::{}", t.suite, t.test)
+                }),
+                cell(&t.reason)
+            ));
+        }
+        out.push('\n');
+    }
     let unparsed: std::collections::BTreeSet<&str> = report
         .parse_errors
         .iter()

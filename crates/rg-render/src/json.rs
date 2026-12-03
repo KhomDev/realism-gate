@@ -6,7 +6,7 @@
 //! the `report/v1` shape of `engine::Report`, field for field and in order.
 
 use super::{TOOL, VERSION};
-use crate::engine::{ChangedSince, ParseError, Report, Summary};
+use crate::engine::{ChangedSince, ParseError, Report, SkippedTest, Summary};
 use crate::finding::Finding;
 use crate::rules::measured::{self, Record};
 use serde::Serialize;
@@ -38,6 +38,8 @@ struct Body<'a> {
     fragment: bool,
     changed_since: &'a Option<ChangedSince>,
     findings: Vec<Measured<'a>>,
+    #[serde(skip_serializing_if = "<[SkippedTest]>::is_empty")]
+    skipped_tests: &'a [SkippedTest],
     parse_errors: &'a [ParseError],
     #[serde(skip_serializing_if = "<[String]>::is_empty")]
     ignored_policy: &'a [String],
@@ -79,6 +81,7 @@ fn body(report: &Report) -> Body<'_> {
                 measured: record(f),
             })
             .collect(),
+        skipped_tests: &report.skipped_tests,
         parse_errors: &report.parse_errors,
         ignored_policy: &report.ignored_policy,
         claims: report.claims.as_ref(),
@@ -133,6 +136,7 @@ mod tests {
                 ignored_suppression: None,
                 ignored_reason: None,
             }],
+            skipped_tests: vec![],
             parse_errors: vec![ParseError {
                 file: "x.sol".into(),
                 message: "bad".into(),

@@ -171,7 +171,10 @@ def main() -> int:
         "cases": recorded,
     }
     path = Path(__file__).resolve().parent / "manifest.json"
-    path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    # Write LF byte for byte. `Path.write_text` turns `\n` into `\r\n` on
+    # Windows, and the manifest is committed with LF (`.gitattributes`).
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(json.dumps(manifest, indent=2) + "\n")
     print(f"wrote {path} with {len(recorded)} cases (binary sha256 {binary_sha})")
     return 0
 
