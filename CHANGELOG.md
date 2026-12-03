@@ -41,6 +41,31 @@ may change in any minor release.
   and reproduced in `eval/recall/AMENDMENT-R4-2026-12-02.md` ("R5
   reproduction").
 
+### Changed
+
+- **A file with broken line endings is reported, not read in silence.** A
+  source that uses `CR CR LF` (what a naive Windows text-mode rewrite of a
+  CRLF file produces) or a lone `CR` with no `LF` is now reported as a
+  `warning` naming the ending and the number of lines it reads as on `LF`, in
+  the same list as an unparseable file. Before, such a file parsed as one long
+  line and the tool said nothing, so "0 findings" looked clean. Standard `LF`
+  and `CRLF` are unchanged and stay silent. It changes no finding and no exit
+  status (the warning is a parse-level note, not a finding). Covered by
+  `a_cr_cr_lf_or_lone_cr_file_records_a_warning` and
+  `the_warning_reaches_the_report_and_changes_no_finding` in
+  `crates/rg-model/src/project.rs`.
+- **`scripts/check-crate-versions.sh` also catches a workspace-dependency
+  bump.** A crate that uses `dep.workspace = true` now fails the release check
+  when `dep`'s version in the root `[workspace.dependencies]` changed since the
+  base tag and the crate was not bumped — the `syn` 3 case (found in R4) was
+  caught before only because `parse_rust.rs` also changed. An internal crate's
+  path dependency bump does not force its dependents to republish. Verified on a
+  throwaway branch: a `syn` bump flags `rg-frontend-rust` and `rg-program`; an
+  `rg-ir` (path) bump flags neither.
+- **`RELEASING.md` step 9** now says to commit on a release branch, open the
+  PR, and merge when green (`main` is protected; a direct push is refused),
+  instead of "commit, push `main`".
+
 ## [1.5.8] - 2026-12-02
 
 ### Fixed
