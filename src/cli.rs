@@ -94,6 +94,13 @@ pub struct MutateArgs {
     /// manifest (with the sources inlined) to stdout.
     #[arg(long, value_name = "DIR")]
     pub out: Option<PathBuf>,
+    /// Development only: edit tests the rules do not read (setup for later
+    /// tests, or no harness) too, and label each such mutant `gated: true`
+    /// with the gate's reason. Reproduces the ungated recall table; under the
+    /// default gate those tests are reported as `scope` refusals and never
+    /// edited.
+    #[arg(long)]
+    pub no_gate: bool,
 }
 
 #[derive(clap::Args, Debug)]
@@ -917,7 +924,7 @@ fn mutate_cmd(args: MutateArgs) -> Result<ExitCode, String> {
     let source =
         std::fs::read_to_string(&args.file).map_err(|e| format!("{}: {e}", args.file.display()))?;
     let path = args.file.to_string_lossy().replace('\\', "/");
-    let found = crate::mutate::mutants(&path, &source, rule)?;
+    let found = crate::mutate::mutants(&path, &source, rule, args.no_gate)?;
     let mut manifest = Vec::new();
     for (i, mutant) in found.iter().enumerate() {
         let mut entry = serde_json::json!({
@@ -929,6 +936,11 @@ fn mutate_cmd(args: MutateArgs) -> Result<ExitCode, String> {
             "tool_fires": mutant.tool_fires,
             "reason": mutant.reason,
         });
+        if mutant.gated {
+            entry["gated"] = serde_json::Value::Bool(true);
+            entry["gate_reason"] =
+                serde_json::Value::String(mutant.gate_reason.clone().unwrap_or_default());
+        }
         if mutant.source.is_empty() {
             manifest.push(entry);
             continue;

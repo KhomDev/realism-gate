@@ -95,3 +95,100 @@ exploit tests the gate skips. That gate is the cause, not RG09; see
 - One reader sets every verdict; 56 of 61 sample rows carry an earlier
   verdict by identical mutant bytes.
 - No compilation (plan item D1).
+
+## R5 reproduction (2026-12-03)
+
+The orchestrator's review of R4 (item 1) found the ungated table not
+reproducible from the merged tree: it showed RG08 TypeScript **22/22** and
+RG08 Rust **8/8** while the gated run showed **43/43** and **7/7**. Turning a
+refusal *off* cannot reduce a valid count, so the old table had to come from an
+earlier generator state. This section records the switch that reproduces it and
+what the difference was.
+
+### The switch
+
+`realism-gate mutate --no-gate` (hidden, development only) runs the operators a
+second time over the tests the rules do not read, and labels every mutant it
+produces there `gated: true` with the gate's reason. The first pass — over the
+tests the rules *do* read — is byte-identical with and without the flag
+(`the_checked_mutants_are_identical_with_and_without_no_gate` in
+`src/mutate.rs`), so the gated table cannot move. `eval/recall/run.py
+--no-gate` records each gated mutant's `gated`/`gate_reason` and the per-cell
+`gated_detected`/`gated_valid`.
+
+Reproduce (frozen 1.5.7 binary, this branch's generator):
+
+```sh
+python eval/recall/run.py \
+  --binary <frozen v1.5.7 realism-gate> \
+  --generator <this build's realism-gate> \
+  --no-gate \
+  --out eval/recall/results-r4-ungated.json \
+  --md eval/recall/results-r4-ungated.md
+```
+
+`--check --no-gate` regenerates and compares byte for byte; it exits 0 on the
+committed files.
+
+### Cause of the old 22/22 and 8/8
+
+The old ungated file was committed at `08cc7f9` from the generator at
+**`b61e18c`**, which predates the gate in `mutate` (`341e2f3` added
+`solana::gate` to the generator). That generator made one pass over **every**
+test, including the ones the rules do not read, and its RG08 validity predicate
+asks whether *any* exploit assertion still runs in the **file**. A file with a
+setup-like test and a PoC test therefore behaved as follows: deleting the
+setup test's assertion still left the PoC's assertion in the file, so the
+predicate refused the mutant as invalid. The setup test's mutant was dropped,
+and the PoC-test mutant was the only one left — the count fell to the
+non-gated subset (22), *below* the gated generator (43), which never edits the
+setup test at all.
+
+Verified directly: the `b61e18c` build on
+`cs-nathfavour--bytesunchecked/tests/vuln_arithmetic_overflow.ts` with RG08
+returns both mutants `valid: false`; this branch's gated generator returns the
+secure test's mutant `valid: true` and the exploit test as a `scope` refusal.
+Running `b61e18c` over the corpus reproduces the old RG08 TypeScript 22/22 and
+RG08 Rust 8/8 exactly (`22/22`, `8/8`). It does not reproduce the old RG09
+34/34 and 23/43: those came from a generator state between `b61e18c` and
+`08cc7f9` (the R4-1 operator fixes in `5321a0b`/`b224656`), which is why the
+committed file could not be regenerated from any merged commit. That is exactly
+the gap the review named, and it is why the switch and the committed command
+matter more than the old numbers.
+
+### The corrected ungated table
+
+`results-r4-ungated.*`, re-run at this branch (frozen 1.5.7 binary):
+
+| Rule | Language | Ungated | Gated |
+|---|---|---:|---:|
+| RG08 | solidity | 27/27 | 27/27 |
+| RG08 | rust | 7/9 | 7/7 |
+| RG08 | typescript | 52/77 | 43/43 |
+| RG09 | solidity | 2/2 | 2/2 |
+| RG09 | rust | 34/39 | 34/34 |
+| RG09 | typescript | 45/72 | 41/41 |
+| RG10 | typescript | 0/2 | 0/0 |
+| RG11 | solidity | 147/147 | 147/147 |
+
+The ungated denominator is the gated one plus the tests the frontend reads only
+as setup (or no harness). Detection does not rise to match it: the frozen
+binary never reads those tests, so every gated mutant it does not report is a
+miss. The table is now *additive* — every gated cell is unchanged, and the
+extra mutants are exactly the gated ones — so the 22/22-shape anomaly cannot
+recur. Every ungated miss is listed in `results-r4-ungated.md` with its file,
+test title and gate reason.
+
+The gated pass validates each gated mutant by **parsing alone**
+(`checked(.., light = true)`): it edits many tests in large files, and
+re-analysing the whole file per candidate was O(tests²) — a 63-test file took
+over two minutes per rule and made the run impractical. The operator has
+already located and edited the exact documented span, and the mutant still must
+parse, so this is the validity that matters for the ungated disclosure. It does
+not touch the gated table.
+
+Note on a residual, out-of-scope finding: the RG08 predicate's file-wide scope
+(above) is also why some setup-test mutants are refused inside `--no-gate`.
+A later pass could scope that predicate to the edited test; it changes the
+gated table as well (RG08 TypeScript 43 → 52 when measured), so it is left for
+its own measured change, not folded into this reproduction.

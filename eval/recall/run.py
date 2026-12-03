@@ -93,16 +93,22 @@ def run(args: list[str]) -> subprocess.CompletedProcess:
     return subprocess.run(args, capture_output=True, cwd=ROOT)
 
 
-def mutants(binary: str, path: Path, rule: str) -> list[dict]:
+def mutants(binary: str, path: Path, rule: str, no_gate: bool = False) -> list[dict]:
+    args = [binary, "mutate", str(path), "--rule", rule]
+    if no_gate:
+        args.append("--no-gate")
     try:
         out = subprocess.run(
-            [binary, "mutate", str(path), "--rule", rule],
+            args,
             capture_output=True,
             cwd=ROOT,
-            timeout=30,
+            timeout=120,
         )
     except subprocess.TimeoutExpired:
-        return []
+        # A silent empty list here dropped a file's mutants under load and made
+        # `--check` flaky (`tests_not_read` 4 vs 2). A timeout is an error, not
+        # "no mutants".
+        raise SystemExit(f"mutate timed out: {path} {rule}")
     if out.returncode != 0:
         return []
     try:
@@ -167,7 +173,10 @@ def sha(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8", "surrogateescape")).hexdigest()
 
 
-def measure(generator: str, binary: str, split: str, tmp: Path, max_files: int) -> dict:
+def measure(
+    generator: str, binary: str, split: str, tmp: Path, max_files: int,
+    no_gate: bool = False,
+) -> dict:
     cells: dict[str, dict[str, dict]] = {}
     misses: list[dict] = []
     counts = {}
@@ -176,52 +185,70 @@ def measure(generator: str, binary: str, split: str, tmp: Path, max_files: int) 
         counts[lang] = {"eligible_sources": len(found), "scanned": min(len(found), max_files)}
     for rule in RULES:
         for lang in LANGS:
-            detected = valid = 0
+            detected = valid = gated_valid = gated_detected = 0
             scope: dict[str, int] = {}
             for source_id, path in sources(lang)[:max_files]:
                 if split != "all" and split_of(source_id) != split:
                     continue
-                for i, mutant in enumerate(mutants(generator, path, rule)):
+                for i, mutant in enumerate(mutants(generator, path, rule, no_gate)):
                     if mutant.get("operator") == "scope":
                         # A test the tool does not read: never edited, counted
-                        # so the denominator's boundary is visible.
+                        # so the denominator's boundary is visible. Only under
+                        # the gate; --no-gate edits these tests instead.
                         reason = mutant.get("reason") or ""
                         scope[reason] = scope.get(reason, 0) + 1
                         continue
                     if not mutant.get("valid") or not mutant.get("source"):
                         continue
+                    gated = bool(mutant.get("gated"))
                     valid += 1
+                    if gated:
+                        gated_valid += 1
                     out = tmp / f"{rule}-{lang}-{valid}-{i}{path.suffix}"
                     write_exact(out, mutant["source"])
                     report = check(binary, out)
-                    if any(f.get("rule") == rule for f in report.get("findings", [])):
+                    fired = any(f.get("rule") == rule for f in report.get("findings", []))
+                    if fired:
                         detected += 1
+                        if gated:
+                            gated_detected += 1
                     else:
-                        misses.append(
-                            {
-                                "rule": rule,
-                                "language": lang,
-                                "source": source_id,
-                                "split": split_of(source_id),
-                                "test": mutant.get("test", ""),
-                                "line": mutant.get("line", 0),
-                                "mutant_sha256": sha(mutant["source"]),
-                            }
-                        )
-            cells.setdefault(rule, {})[lang] = {
+                        miss = {
+                            "rule": rule,
+                            "language": lang,
+                            "source": source_id,
+                            "split": split_of(source_id),
+                            "test": mutant.get("test", ""),
+                            "line": mutant.get("line", 0),
+                            "mutant_sha256": sha(mutant["source"]),
+                        }
+                        if gated:
+                            miss["gated"] = True
+                            miss["gate_reason"] = mutant.get("gate_reason", "")
+                        misses.append(miss)
+            cell = {
                 "detected": detected,
                 "valid": valid,
                 "interval": wilson(detected, valid) if valid >= 10 else None,
                 "tests_not_read": dict(sorted(scope.items())),
             }
+            # Only an ungated run reports the gated subset, so the committed
+            # gated results stay byte-identical under --check.
+            if no_gate:
+                cell["gated_valid"] = gated_valid
+                cell["gated_detected"] = gated_detected
+            cells.setdefault(rule, {})[lang] = cell
             print(f"{rule} {lang}: {detected}/{valid}", file=sys.stderr)
-    return {
+    result = {
         "seed": SEED,
         "split": split,
         "sources": counts,
         "cells": cells,
         "misses": misses,
     }
+    if no_gate:
+        result["no_gate"] = True
+    return result
 
 
 def unverified(misses: list[dict], sample: Path) -> list[dict]:
@@ -282,10 +309,21 @@ def markdown(result: dict) -> str:
     if misses is not None:
         lines += ["", f"Misses recorded: {len(misses)}."]
         for m in misses:
+            tag = ""
+            if m.get("gated"):
+                tag = f" [gated: {m.get('gate_reason', '')}]"
             lines.append(
                 f"- {m['rule']} {m['language']} `{m['source']}` ({m['split']}) "
-                f"test `{m['test']}` line {m['line']}"
+                f"test `{m['test']}` line {m['line']}{tag}"
             )
+    if result.get("no_gate"):
+        lines += [
+            "",
+            "Ungated run (`mutate --no-gate`): the generator also edits tests the "
+            "rules do not read, and labels each such mutant `gated: true`. The "
+            "denominator is therefore larger than the gated table's; a gated miss "
+            "carries the gate's reason after its line.",
+        ]
     lines += [
         "",
         "Reproduce with `python eval/recall/run.py --binary <binary> --out ... --md ...`.",
@@ -306,12 +344,25 @@ def main() -> int:
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--max-files", type=int, default=150)
     ap.add_argument("--sample", help="hand-read sample; every miss needs a verdict in it")
+    ap.add_argument(
+        "--no-gate",
+        action="store_true",
+        help="generator edits tests the rules do not read too (`mutate --no-gate`); "
+        "writes the ungated table (results-r4-ungated.*)",
+    )
     args = ap.parse_args()
 
     import tempfile
 
     with tempfile.TemporaryDirectory(dir=ROOT / "eval" / "recall") as tmp:
-        result = measure(args.generator or args.binary, args.binary, args.split, Path(tmp), args.max_files)
+        result = measure(
+            args.generator or args.binary,
+            args.binary,
+            args.split,
+            Path(tmp),
+            args.max_files,
+            no_gate=args.no_gate,
+        )
     out = json.dumps(result, indent=2, sort_keys=True) + "\n"
     md = markdown(result)
     if args.sample:
