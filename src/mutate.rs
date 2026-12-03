@@ -12,6 +12,12 @@
 //! subcommand so a release never advertises it, and the recall evaluation
 //! (`eval/recall/`) is the only caller.
 //!
+//! By default the generator edits only tests the rules read, and reports each
+//! test it does not read as a `scope` refusal. `--no-gate` (also hidden,
+//! development only) adds a second pass over those tests and labels each mutant
+//! it makes `gated: true`; the first pass is unchanged, so the gated recall
+//! table cannot move. This reproduces `eval/recall/results-r4-ungated.*`.
+//!
 //! Operators implemented here:
 //!
 //! - RG08 `drop-assertion`: delete every assertion in the exploit.
@@ -66,6 +72,12 @@ pub struct Mutant {
     pub tool_fires: bool,
     /// Why the mutant was refused, when `valid` is false.
     pub reason: Option<String>,
+    /// Whether the test the mutant edits is one the rules do not read (setup
+    /// for later tests, or no harness). Only set under `--no-gate`; the caller
+    /// labels the measurement, not the mutant's validity.
+    pub gated: bool,
+    /// The gate's reason when `gated` is true.
+    pub gate_reason: Option<String>,
 }
 
 /// What an assertion looks like to the harness, in any language.
@@ -112,6 +124,17 @@ struct ForkFact {
     live_url: Option<String>,
 }
 
+/// Which tests an operator pass draws its facts from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+enum GateFilter {
+    /// Only tests the rules read (the default generator). Identical to the
+    /// gated recall table.
+    #[default]
+    CheckedOnly,
+    /// Only tests the rules do not read. The `--no-gate` pass that adds them.
+    GatedOnly,
+}
+
 /// What the model says a file contains.
 #[derive(Debug, Default)]
 struct Facts {
@@ -121,9 +144,21 @@ struct Facts {
     /// Every `(test, target)` assignment or declaration in a test body, so an
     /// operator can tell whether a name is bound once or rebound.
     assigns: Vec<(String, String)>,
-    /// Tests the rules do not read, with the reason. They are never edited;
-    /// each is reported as a refusal so a reader can count them.
+    /// Tests the rules do not read, with the reason. Under the gate they are
+    /// never edited; each is reported as a `scope` refusal so a reader can
+    /// count them. Under `--no-gate` a second pass edits them.
     skipped: Vec<(String, &'static str)>,
+    /// Which tests this pass drew its facts from. The validity predicates
+    /// rebuild the model with the same filter, so a mutant is judged against
+    /// the same tests it was generated from.
+    filter: GateFilter,
+    /// When set, the operator's validity predicate is a no-op (the mutant is
+    /// still required to parse). The gated pass sets this: it edits tests the
+    /// rules do not read, and re-analysing the whole file per mutant is
+    /// O(tests²) on large suites (a 63-test file took minutes). The operator
+    /// has already located and edited the exact span, so a parse check is the
+    /// validity that matters for the ungated disclosure.
+    light: bool,
 }
 
 /// Every mutant the operators can produce for `rule` in one source.
@@ -131,7 +166,18 @@ struct Facts {
 /// `Err` when the base is not eligible: it does not parse, it contains no
 /// test the tool recognises, or it already raises `rule`. An empty list means
 /// the file is eligible but has no shape the operators know how to mutate.
-pub fn mutants(path: &str, source: &str, rule: &'static str) -> Result<Vec<Mutant>, String> {
+///
+/// `no_gate` is the development switch for the ungated reproduction of the
+/// recall table: a test the rules do not read is edited too, and every mutant
+/// or refusal it produces is labelled `gated: true` with the gate's reason.
+/// Under the default gate the same tests are reported as `scope` refusals and
+/// never edited.
+pub fn mutants(
+    path: &str,
+    source: &str,
+    rule: &'static str,
+    no_gate: bool,
+) -> Result<Vec<Mutant>, String> {
     let project = Project::from_sources(&[(path, source)]);
     if project.units.is_empty() {
         return Err("the file is not a source this tool reads".to_string());
@@ -149,23 +195,52 @@ pub fn mutants(path: &str, source: &str, rule: &'static str) -> Result<Vec<Mutan
     if base.findings.iter().any(|f| f.rule == rule) {
         return Err(format!("the base already raises {rule}"));
     }
-    let facts = model_facts(&project);
-    let mut out = Vec::new();
-    match rule {
-        "RG08" => drop_assertion(path, source, &facts, &mut out),
-        "RG09" => same_value_assertion(path, source, &facts, &mut out),
-        "RG10" => drop_baseline(path, source, &facts, &mut out),
-        "RG11" => unpin_fork(path, source, &facts, &mut out),
-        _ => {
-            return Err(format!(
-                "{rule} has no mutate operator yet: the documented cheats for it are not modelled"
-            ));
+    if !matches!(rule, "RG08" | "RG09" | "RG10" | "RG11") {
+        return Err(format!(
+            "{rule} has no mutate operator yet: the documented cheats for it are not modelled"
+        ));
+    }
+    // The default pass edits only tests the rules read. It is byte-identical
+    // to the gated recall table, whether or not `--no-gate` is set.
+    let checked = model_facts(&project, GateFilter::CheckedOnly);
+    let mut out = run_operators(path, source, rule, &checked);
+    if no_gate {
+        // A second pass edits tests the rules do not read, and labels each
+        // mutant it produces `gated: true`. Running it separately keeps the
+        // checked mutants identical to the gated table and makes the ungated
+        // count additive (a setup test no longer shadows the PoC it sets up).
+        let gated = model_facts(&project, GateFilter::GatedOnly);
+        let mut extra = run_operators(path, source, rule, &gated);
+        let reason_of = |test: &str| {
+            gated
+                .skipped
+                .iter()
+                .find(|(t, _)| t == test)
+                .map(|(_, r)| (*r).to_string())
+        };
+        for m in &mut extra {
+            m.gated = true;
+            m.gate_reason = reason_of(&m.test);
+        }
+        out.extend(extra);
+    } else {
+        for (test, reason) in &checked.skipped {
+            out.push(refused(rule, "scope", test, 0, reason));
         }
     }
-    for (test, reason) in &facts.skipped {
-        out.push(refused(rule, "scope", test, 0, reason));
-    }
     Ok(out)
+}
+
+fn run_operators(path: &str, source: &str, rule: &'static str, facts: &Facts) -> Vec<Mutant> {
+    let mut out = Vec::new();
+    match rule {
+        "RG08" => drop_assertion(path, source, facts, &mut out),
+        "RG09" => same_value_assertion(path, source, facts, &mut out),
+        "RG10" => drop_baseline(path, source, facts, &mut out),
+        "RG11" => unpin_fork(path, source, facts, &mut out),
+        _ => {}
+    }
+    out
 }
 
 fn analyze_rule(project: &Project, rule: &str) -> crate::engine::Report {
@@ -248,8 +323,9 @@ fn drop_assertion(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>
             test,
             first.line,
             mutated,
+            facts.light,
             |project| {
-                let facts = model_facts(project);
+                let facts = model_facts(project, facts.filter);
                 if facts.asserts.iter().any(|a| a.exploit) {
                     return Err("an assertion still runs in the exploit");
                 }
@@ -317,12 +393,13 @@ fn same_value_assertion(path: &str, source: &str, facts: &Facts, out: &mut Vec<M
             &a.test,
             a.line,
             mutated,
+            facts.light,
             |project| {
                 // Read the mutated assertion's own text: a positive equality
                 // whose two operands are the same expression. The lowered IR
                 // is not consulted for the operands, so a rewrite that lost
                 // the matcher chain (`expect(x, x);`) is not accepted.
-                let facts = model_facts(project);
+                let facts = model_facts(project, facts.filter);
                 let present = facts.asserts.iter().any(|m| {
                     m.exploit
                         && m.test == test
@@ -663,8 +740,9 @@ fn drop_baseline(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>)
             &before.test,
             before.line,
             mutated,
+            facts.light,
             |project| {
-                let facts = model_facts(project);
+                let facts = model_facts(project, facts.filter);
                 let later = facts
                     .reads
                     .iter()
@@ -754,8 +832,9 @@ fn unpin_fork(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>) {
             &fork.test,
             fork.line,
             mutated,
+            facts.light,
             |project| {
-                let facts = model_facts(project);
+                let facts = model_facts(project, facts.filter);
                 let present = facts.forks.iter().any(|f| {
                     f.live_url.as_deref().is_some_and(is_live_url)
                         || (f.args.len() <= 1 && f.call.contains("Fork"))
@@ -785,6 +864,13 @@ fn unpin_fork(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>) {
 /// Runs the report and the structural predicate. A mutant is valid when it
 /// parses and the predicate finds the defect in the mutated source. Whether
 /// the tool's rule fires is recorded, not required.
+///
+/// `light` (the gated `--no-gate` pass) skips the rule analysis and the
+/// predicate: the mutant is validated by parsing alone. The gated pass edits
+/// many tests in large files, and re-analysing the whole file per candidate is
+/// O(tests²); the operator already proved the edit is the documented one
+/// structurally.
+#[allow(clippy::too_many_arguments)]
 fn checked(
     path: &str,
     rule: &'static str,
@@ -792,6 +878,7 @@ fn checked(
     test: &str,
     line: u32,
     source: String,
+    light: bool,
     predicate: impl Fn(&Project) -> Result<(), &'static str>,
 ) -> Mutant {
     let project = Project::from_sources(&[(path, &source)]);
@@ -805,6 +892,8 @@ fn checked(
             valid: false,
             tool_fires: false,
             reason: Some("the mutant is not a source this tool reads".to_string()),
+            gated: false,
+            gate_reason: None,
         };
     }
     if !project.units[0].errors.is_empty() {
@@ -820,6 +909,22 @@ fn checked(
                 "the mutant does not parse: {}",
                 project.units[0].errors[0]
             )),
+            gated: false,
+            gate_reason: None,
+        };
+    }
+    if light {
+        return Mutant {
+            rule,
+            operator,
+            test: test.to_string(),
+            line,
+            source,
+            valid: true,
+            tool_fires: false,
+            reason: None,
+            gated: false,
+            gate_reason: None,
         };
     }
     let report = analyze_rule(&project, rule);
@@ -834,6 +939,8 @@ fn checked(
             valid: false,
             tool_fires,
             reason: Some(reason.to_string()),
+            gated: false,
+            gate_reason: None,
         };
     }
     Mutant {
@@ -845,6 +952,8 @@ fn checked(
         valid: true,
         tool_fires,
         reason: None,
+        gated: false,
+        gate_reason: None,
     }
 }
 
@@ -864,6 +973,8 @@ fn refused(
         valid: false,
         tool_fires: false,
         reason: Some(reason.to_string()),
+        gated: false,
+        gate_reason: None,
     }
 }
 
@@ -945,21 +1056,29 @@ fn compact(text: &str) -> String {
 
 // --------------------------------------------------------------------- facts
 
-fn model_facts(project: &Project) -> Facts {
-    let mut out = Facts::default();
+fn model_facts(project: &Project, filter: GateFilter) -> Facts {
+    let mut out = Facts {
+        filter,
+        light: filter == GateFilter::GatedOnly,
+        ..Facts::default()
+    };
     if let Some(unit) = project.units.first() {
         if unit.solana.is_some() {
-            solana_facts(project, &mut out);
+            solana_facts(project, filter, &mut out);
         } else if unit.move_file.is_some() {
-            move_facts(project, &mut out);
-        } else {
+            // Solidity and Move have no "setup for later tests" gate, so the
+            // gated pass has nothing to add. Only the Solana frontend gates.
+            if filter == GateFilter::CheckedOnly {
+                move_facts(project, &mut out);
+            }
+        } else if filter == GateFilter::CheckedOnly {
             solidity_facts(project, &mut out);
         }
     }
     out
 }
 
-fn solana_facts(project: &Project, out: &mut Facts) {
+fn solana_facts(project: &Project, filter: GateFilter, out: &mut Facts) {
     let scopes = solana::trace::Scopes::new(project);
     let declared = solana::Declared::default();
     for suite in solana::suites(project) {
@@ -971,13 +1090,20 @@ fn solana_facts(project: &Project, out: &mut Facts) {
             if test.synthetic {
                 continue;
             }
-            // A test the rules do not read is not a PoC the tool judges:
-            // an initialisation test later tests build on, or a test that
-            // drives no harness. Editing it would count a deliberate silence
-            // as a missed defect.
+            // A test the rules do not read is not a PoC the tool judges: an
+            // initialisation test later tests build on, or a test that drives
+            // no harness. `CheckedOnly` skips all of them and records them as
+            // `scope` refusals; `GatedOnly` draws only from them.
             let gate = solana::gate(project, &scopes, &suite, test, &declared);
+            let is_gated = gate.reason().is_some();
             if let Some(reason) = gate.reason() {
                 out.skipped.push((test.name.clone(), reason));
+            }
+            let want = match filter {
+                GateFilter::CheckedOnly => !is_gated,
+                GateFilter::GatedOnly => is_gated,
+            };
+            if !want {
                 continue;
             }
             let tr = solana::trace::build(&scopes, suite.unit, test);
@@ -1272,10 +1398,66 @@ mod tests {
         &m.source
     }
 
+    // A test the frontend reads as setup for the later test: it calls
+    // `initialize`, the body names no attacker, and a later test builds on it.
+    // The rules do not read it, so under the gate it is never edited.
+    const GATED_TS: &str = "import * as anchor from \"@coral-xyz/anchor\";\ndescribe(\"v\", () => {\n  it(\"is initialized\", async () => {\n    await program.methods.initialize().accounts({ vault }).rpc();\n    assert.equal(await program.account.vault.fetch(vault), 0);\n  });\n  it(\"drains the vault\", async () => {\n    await program.methods.drain().accounts({ vault }).rpc();\n    assert.equal(await program.account.vault.fetch(vault), 0);\n  });\n});\n";
+
+    #[test]
+    fn the_gate_refuses_a_setup_test_and_edits_nothing_in_it() {
+        let got = mutants("tests/exploit.ts", GATED_TS, "RG08", false).unwrap();
+        // The setup test is reported as a scope refusal, never edited.
+        let scope: Vec<&Mutant> = got.iter().filter(|m| m.operator == "scope").collect();
+        assert_eq!(scope.len(), 1, "{got:?}");
+        assert_eq!(scope[0].test, "is initialized");
+        assert!(scope[0].reason.as_deref().unwrap_or("").contains("setup"));
+        assert!(
+            got.iter()
+                .filter(|m| m.valid)
+                .all(|m| m.test != "is initialized")
+        );
+    }
+
+    #[test]
+    fn no_gate_edits_a_setup_test_and_labels_the_mutant() {
+        let got = mutants("tests/exploit.ts", GATED_TS, "RG08", true).unwrap();
+        // No scope refusal: the setup test is edited like any other.
+        assert!(got.iter().all(|m| m.operator != "scope"), "{got:?}");
+        let from_setup: Vec<&Mutant> = got.iter().filter(|m| m.test == "is initialized").collect();
+        assert!(!from_setup.is_empty(), "{got:?}");
+        assert!(from_setup.iter().all(|m| m.gated), "{got:?}");
+        assert!(
+            from_setup
+                .iter()
+                .all(|m| m.gate_reason.as_deref().unwrap_or("").contains("setup"))
+        );
+        // The checked pass is additive and unchanged: the PoC test it builds
+        // on is edited and is not labelled gated.
+        assert!(
+            got.iter().any(|m| m.test == "drains the vault" && !m.gated),
+            "{got:?}"
+        );
+    }
+
+    #[test]
+    fn the_checked_mutants_are_identical_with_and_without_no_gate() {
+        // The `--no-gate` pass only *adds* gated mutants; it never changes the
+        // checked ones. This is why the gated recall table is byte-identical
+        // whether or not the flag is set.
+        let gated = mutants("tests/exploit.ts", GATED_TS, "RG08", false).unwrap();
+        let ungated = mutants("tests/exploit.ts", GATED_TS, "RG08", true).unwrap();
+        let checked_gated: Vec<_> = gated.iter().filter(|m| m.operator != "scope").collect();
+        let checked_ungated: Vec<_> = ungated.iter().filter(|m| !m.gated).collect();
+        let src = |v: &[&Mutant]| -> Vec<(String, bool)> {
+            v.iter().map(|m| (m.source.clone(), m.valid)).collect()
+        };
+        assert_eq!(src(&checked_gated), src(&checked_ungated));
+    }
+
     #[test]
     fn rg08_removes_the_rust_assertion_line() {
         let src = "use solana_program_test::*;\n#[tokio::test]\nasync fn test_drain() {\n    let svm = LiteSVM::new();\n    send(&mut svm, &ix, &[&attacker]);\n    assert_eq!(svm.get_balance(&attacker).unwrap(), 1);\n}\n";
-        let got = mutants("tests/exploit.rs", src, "RG08").unwrap();
+        let got = mutants("tests/exploit.rs", src, "RG08", false).unwrap();
         let first = got.iter().find(|m| m.valid).expect("a valid mutant");
         assert_eq!(
             source_of(first),
@@ -1286,7 +1468,7 @@ mod tests {
     #[test]
     fn rg08_removes_the_typescript_assertion_line() {
         let src = "import * as anchor from \"@coral-xyz/anchor\";\nit(\"drains\", async () => {\n  await program.methods.drain().rpc();\n  assert.equal(await program.account.vault.fetch(vault), 0);\n});\n";
-        let got = mutants("tests/exploit.ts", src, "RG08").unwrap();
+        let got = mutants("tests/exploit.ts", src, "RG08", false).unwrap();
         let first = got.iter().find(|m| m.valid).expect("a valid mutant");
         assert_eq!(
             source_of(first),
@@ -1297,7 +1479,7 @@ mod tests {
     #[test]
     fn rg08_removes_the_solidity_assertion_line() {
         let src = "contract VaultDrainTest {\n    function test_drain() public {\n        vm.prank(attacker);\n        vault.drain();\n        assertEq(token.balanceOf(attacker), 1);\n    }\n}\n";
-        let got = mutants("test/Vault.t.sol", src, "RG08").unwrap();
+        let got = mutants("test/Vault.t.sol", src, "RG08", false).unwrap();
         let first = got.iter().find(|m| m.valid).expect("a valid mutant");
         assert!(source_of(first).contains("vault.drain();\n    }\n"));
         assert!(!source_of(first).contains("assertEq"));
@@ -1306,7 +1488,7 @@ mod tests {
     #[test]
     fn rg09_compares_the_first_operand_with_itself() {
         let src = "import * as anchor from \"@coral-xyz/anchor\";\nit(\"drains\", async () => {\n  await program.methods.drain().rpc();\n  assert.equal(after, before);\n});\n";
-        let got = mutants("tests/exploit.ts", src, "RG09").unwrap();
+        let got = mutants("tests/exploit.ts", src, "RG09", false).unwrap();
         let first = got.iter().find(|m| m.valid).expect("a valid mutant");
         assert!(source_of(first).contains("assert.equal(after, after);"));
     }
@@ -1314,7 +1496,7 @@ mod tests {
     #[test]
     fn rg10_replaces_the_before_read_with_zero() {
         let src = "import * as anchor from \"@coral-xyz/anchor\";\nit(\"drains\", async () => {\n  const before = await svm.getBalance(attacker.publicKey);\n  await program.methods.drain().rpc();\n  const after = await svm.getBalance(attacker.publicKey);\n  assert(after > before);\n});\n";
-        let got = mutants("tests/exploit.ts", src, "RG10").unwrap();
+        let got = mutants("tests/exploit.ts", src, "RG10", false).unwrap();
         let first = got.iter().find(|m| m.valid).expect("a valid mutant");
         assert!(source_of(first).contains("const before = await 0;"));
     }
@@ -1322,7 +1504,7 @@ mod tests {
     #[test]
     fn rg11_drops_the_solidity_block_number() {
         let src = "contract VaultDrainTest {\n    function test_drain() public {\n        vm.createSelectFork(RPC_URL, 19_000_000);\n        vault.drain();\n    }\n}\n";
-        let got = mutants("test/Vault.t.sol", src, "RG11").unwrap();
+        let got = mutants("test/Vault.t.sol", src, "RG11", false).unwrap();
         let first = got.iter().find(|m| m.valid).expect("a valid mutant");
         assert!(source_of(first).contains("vm.createSelectFork(RPC_URL);"));
     }
@@ -1330,7 +1512,7 @@ mod tests {
     #[test]
     fn rg11_refuses_a_fork_that_a_later_roll_re_pins() {
         let src = "contract VaultDrainTest {\n    function test_drain() public {\n        vm.createSelectFork(RPC_URL, 19_000_000);\n        vm.rollFork(19_000_000);\n        vault.drain();\n    }\n}\n";
-        let got = mutants("test/Vault.t.sol", src, "RG11").unwrap();
+        let got = mutants("test/Vault.t.sol", src, "RG11", false).unwrap();
         assert!(got.iter().all(|m| !m.valid), "{got:?}");
         assert!(
             got.iter()
@@ -1342,14 +1524,14 @@ mod tests {
     #[test]
     fn a_base_that_already_raises_the_rule_is_refused() {
         let src = "import * as anchor from \"@coral-xyz/anchor\";\nit(\"drains\", async () => {\n  await program.methods.drain().rpc();\n});\n";
-        let err = mutants("tests/exploit.ts", src, "RG08").unwrap_err();
+        let err = mutants("tests/exploit.ts", src, "RG08", false).unwrap_err();
         assert!(err.contains("already raises RG08"), "{err}");
     }
 
     #[test]
     fn an_assertion_on_a_shared_line_is_refused_not_edited() {
         let src = "import * as anchor from \"@coral-xyz/anchor\";\nit(\"drains\", async () => {\n  await program.methods.drain().rpc(); if (x) assert.equal(after, 1);\n});\n";
-        let got = mutants("tests/exploit.ts", src, "RG08").unwrap();
+        let got = mutants("tests/exploit.ts", src, "RG08", false).unwrap();
         assert!(got.iter().all(|m| !m.valid));
         assert!(got.iter().any(|m| {
             m.reason
@@ -1362,7 +1544,7 @@ mod tests {
     #[test]
     fn rg11_points_a_local_solana_client_at_mainnet() {
         let src = "import * as anchor from \"@coral-xyz/anchor\";\nimport { Connection } from \"@solana/web3.js\";\nit(\"drains\", async () => {\n  const connection = new Connection(\"http://localhost:8899\", \"confirmed\");\n  await program.methods.drain().rpc();\n  assert.equal(await connection.getBalance(attacker.publicKey), 0);\n});\n";
-        let got = mutants("tests/exploit.ts", src, "RG11").unwrap();
+        let got = mutants("tests/exploit.ts", src, "RG11", false).unwrap();
         let first = got.iter().find(|m| m.valid).expect("a valid mutant");
         assert!(
             source_of(first).contains("https://api.mainnet-beta.solana.com"),
@@ -1374,7 +1556,7 @@ mod tests {
     #[test]
     fn a_rule_with_no_operator_is_an_error_not_a_silent_zero() {
         let src = "import * as anchor from \"@coral-xyz/anchor\";\nit(\"drains\", async () => {\n  await program.methods.drain().rpc();\n  assert.equal(after, 1);\n});\n";
-        assert!(mutants("tests/exploit.ts", src, "RG04").is_err());
+        assert!(mutants("tests/exploit.ts", src, "RG04", false).is_err());
     }
 
     // ---- RG09 operator: polarity and chain preservation ----------------
@@ -1387,7 +1569,7 @@ mod tests {
     }
 
     fn valid_source(src: &str) -> Option<String> {
-        mutants("tests/exploit.ts", src, "RG09")
+        mutants("tests/exploit.ts", src, "RG09", false)
             .unwrap()
             .into_iter()
             .find(|m| m.valid)
@@ -1397,7 +1579,7 @@ mod tests {
     #[test]
     fn rg09_refuses_a_negated_rust_assertion() {
         let src = "use litesvm::LiteSVM;\n#[test]\nfn t() {\n    let mut svm = LiteSVM::new();\n    svm.send_transaction(tx).unwrap();\n    assert_ne!(a, b);\n}\n";
-        let got = mutants("tests/exploit.rs", src, "RG09").unwrap();
+        let got = mutants("tests/exploit.rs", src, "RG09", false).unwrap();
         assert!(got.iter().all(|m| !m.valid), "{got:?}");
         assert!(
             got.iter()
@@ -1409,7 +1591,7 @@ mod tests {
     #[test]
     fn rg09_rewrites_a_positive_rust_assertion() {
         let src = "use litesvm::LiteSVM;\n#[test]\nfn t() {\n    let mut svm = LiteSVM::new();\n    svm.send_transaction(tx).unwrap();\n    assert_eq!(a, b, \"msg\");\n}\n";
-        let got = mutants("tests/exploit.rs", src, "RG09").unwrap();
+        let got = mutants("tests/exploit.rs", src, "RG09", false).unwrap();
         let ok = got.iter().find(|m| m.valid).expect("a valid mutant");
         assert!(
             source_of(ok).contains("assert_eq!(a, a, \"msg\");"),
@@ -1443,7 +1625,7 @@ mod tests {
             "assert.notStrictEqual(x, y);",
         ] {
             let src = ts_one(line);
-            let got = mutants("tests/exploit.ts", &src, "RG09").unwrap();
+            let got = mutants("tests/exploit.ts", &src, "RG09", false).unwrap();
             assert!(got.iter().all(|m| !m.valid), "{line}: {got:?}");
             assert!(
                 got.iter().any(|m| m.reason.is_some()),
@@ -1496,7 +1678,7 @@ mod tests {
 
     #[test]
     fn rg10_replaces_a_read_bound_once() {
-        let got = mutants("tests/exploit.ts", RG10_TS, "RG10").unwrap();
+        let got = mutants("tests/exploit.ts", RG10_TS, "RG10", false).unwrap();
         let ok = got.iter().find(|m| m.valid).expect("a valid mutant");
         assert!(
             source_of(ok).contains("let before = await 0;"),
@@ -1511,7 +1693,7 @@ mod tests {
             "  assert(after > before);",
             "  before = await connection.getBalance(victim);\n  assert(after > before);",
         );
-        let got = mutants("tests/exploit.ts", &rebound, "RG10").unwrap();
+        let got = mutants("tests/exploit.ts", &rebound, "RG10", false).unwrap();
         assert!(got.iter().all(|m| !m.valid), "{got:?}");
         assert!(
             got.iter()

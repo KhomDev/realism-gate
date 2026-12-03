@@ -28,6 +28,19 @@ may change in any minor release.
   `tests/typescript.rs`. The 708-file solana-poc-v6 corpus finding count is
   unchanged (319 = 319, 759 skipped tests now reported).
 
+- **`realism-gate mutate --no-gate`** (hidden, development only): the recall
+  generator's second pass edits the tests the rules do not read too, and labels
+  each such mutant `gated: true` with the gate's reason. The first pass — over
+  the tests the rules read — is unchanged, so the gated recall table cannot
+  move. `eval/recall/run.py --no-gate` writes `results-r4-ungated.*`, which the
+  committed `--check --no-gate` reproduces. The old ungated table (RG08
+  TypeScript 22/22, Rust 8/8, vs 43/43 and 7/7 gated) came from the generator
+  before the gate reached `mutate` (`b61e18c`): its file-wide RG08 predicate
+  refused a setup test's mutant whenever a sibling PoC test kept an assertion,
+  so turning the gate "off" dropped mutants instead of adding them. Explained
+  and reproduced in `eval/recall/AMENDMENT-R4-2026-12-02.md` ("R5
+  reproduction").
+
 ## [1.5.8] - 2026-12-02
 
 ### Fixed
