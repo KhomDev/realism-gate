@@ -8,12 +8,12 @@
     "source": "github"
   },
   "websiteUrl": "https://khomdev.org/tools",
-  "version": "1.5.8",
+  "version": "1.5.9",
   "packages": [
     {
       "registryType": "cargo",
       "identifier": "realism-gate",
-      "version": "1.5.8",
+      "version": "1.5.9",
       "transport": {
         "type": "stdio"
       },

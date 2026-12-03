@@ -8,6 +8,15 @@ may change in any minor release.
 
 ## [Unreleased]
 
+## [1.5.9] - 2026-12-04
+
+Patch release. No rule, severity, flag, default, report field, exit code or
+archive layout changed. The one visible output change is the new `skipped`
+report (a `note`-level line, a JSON field, a text-summary suffix), which by
+design changes no finding and no `--fail-on` outcome. The setup gate itself is
+**not** changed in this release (C1 v2 is measured in PR #90, awaiting
+approval); it is listed under Known limits.
+
 ### Added
 
 - **A test the rules do not read is reported, not dropped in silence.** When
@@ -75,6 +84,23 @@ may change in any minor release.
   mutation outcome to record — in `eval/mutation/BASELINE.md` ("cargo-mutants on
   the R4 pull requests"). `src/mutate.rs`'s ~250 mutants are recorded, not
   individually justified, by the same rule as the `rg-rules` survivors.
+
+### Known limits
+
+- **The TypeScript setup gate is unchanged and is the largest known recall
+  limit.** A TypeScript test whose body calls `program.methods.initialize(..)`
+  and names no attacker is read as setup for the tests after it, so every rule
+  skips it. On the recall corpus this silences real exploit tests. With the
+  gate as shipped, RG09 TypeScript mutation recall on the ungated table is
+  **38/68** rather than the gated 41/41; the gated number is conditional on the
+  tool reading the test. A measured fix (C1 v2: read the instructions a test
+  sends, whole-word, and never treat an exploit-titled test as setup) is in PR
+  #90 with the B3 evaluation; it is not merged. Skipped tests are now reported
+  (see Added), so a user sees what was not read.
+- The `skipped` field and `skipped_tests` array are new output; a consumer that
+  validated JSON against `docs/output-schema.json` strictly (`additionalProperties:
+  false` at the summary level) must accept the new `skipped` property. It is
+  additive within schema 1.
 
 ## [1.5.8] - 2026-12-02
 
@@ -1486,7 +1512,8 @@ First release.
 - A pinned public-corpus benchmark (`scripts/bench-corpus.sh`,
   `bench/defihacklabs.json`, `docs/benchmark.md`), re-measured in CI.
 
-[Unreleased]: https://github.com/KhomDev/realism-gate/compare/v1.5.8...HEAD
+[Unreleased]: https://github.com/KhomDev/realism-gate/compare/v1.5.9...HEAD
+[1.5.9]: https://github.com/KhomDev/realism-gate/compare/v1.5.8...v1.5.9
 [1.5.8]: https://github.com/KhomDev/realism-gate/compare/v1.5.7...v1.5.8
 [1.5.7]: https://github.com/KhomDev/realism-gate/compare/v1.5.6...v1.5.7
 [1.5.6]: https://github.com/KhomDev/realism-gate/compare/v1.5.5...v1.5.6
