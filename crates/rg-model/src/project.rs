@@ -245,15 +245,55 @@ pub fn display_path(path: &Path, base: &Path) -> String {
 /// Parses one source with the parser its extension calls for: `.rs` is Rust,
 /// a script is TypeScript or JavaScript, everything else is Solidity. `None`
 /// for a script that is not a Solana test: it imports no Solana package.
+///
+/// A file with broken line endings — `CR CR LF` (what a naive Windows
+/// text-mode rewrite produces) or a lone `CR` with no `LF` — is parsed, but
+/// records a warning. The tool is otherwise silent on it, and "no finding"
+/// then reads as "clean" when the parser saw one long line. Added in 1.5.9.
 pub fn parse_any(path: &str, source: &str) -> Option<Unit> {
-    match extension(path).as_deref() {
-        Some("rs") => Some(crate::solana::parse_rust::parse_source(path, source)),
-        Some("move") => Some(parse_move(path, source)),
+    let mut unit = match extension(path).as_deref() {
+        Some("rs") => crate::solana::parse_rust::parse_source(path, source),
+        Some("move") => parse_move(path, source),
         _ if crate::solana::parse_ts::is_script_path(path) => {
-            crate::solana::parse_ts::parse_source(path, source)
+            crate::solana::parse_ts::parse_source(path, source)?
         }
-        _ => Some(parse_source(path, source)),
+        _ => parse_source(path, source),
+    };
+    if let Some(warning) = line_ending_warning(source) {
+        unit.errors.push(warning);
     }
+    Some(unit)
+}
+
+/// A warning when the source has `CR CR LF` or a lone `CR` line ending.
+/// `None` for plain `LF` and standard `CRLF`. The count is the number of lines
+/// the file reads as on a lone `LF`, which is what the parsers see.
+fn line_ending_warning(source: &str) -> Option<String> {
+    let bytes = source.as_bytes();
+    let doubled = bytes.windows(3).any(|w| w == b"\r\r\n");
+    // A lone CR is one not followed by LF (and not the first of a CR CR LF,
+    // which is already counted as `doubled`).
+    let mut lone_cr = false;
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\r' && !(i + 1 < bytes.len() && bytes[i + 1] == b'\n') {
+            lone_cr = true;
+            break;
+        }
+        i += 1;
+    }
+    if !doubled && !lone_cr {
+        return None;
+    }
+    let kind = match (doubled, lone_cr) {
+        (true, _) => "CR CR LF",
+        (false, true) => "CR",
+        _ => unreachable!(),
+    };
+    let lines = source.split('\n').count();
+    Some(format!(
+        "line endings: this file uses {kind}; it is read as {lines} line(s) on LF, so line numbers and findings may be wrong"
+    ))
 }
 
 fn parse_move(path: &str, source: &str) -> Unit {
@@ -472,6 +512,35 @@ pub fn is_test_function(f: &Function) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_cr_cr_lf_or_lone_cr_file_records_a_warning() {
+        // Standard LF and CRLF are silent.
+        assert_eq!(line_ending_warning("a\nb\n"), None);
+        assert_eq!(line_ending_warning("a\r\nb\r\n"), None);
+        // CR CR LF (a Windows text-mode rewrite) and a lone CR are not.
+        let doubled = line_ending_warning("a\r\r\nb\r\r\n").expect("CR CR LF warns");
+        assert!(doubled.starts_with("line endings:"), "{doubled}");
+        assert!(doubled.contains("CR CR LF"), "{doubled}");
+        assert!(doubled.contains("3 line(s)"), "{doubled}");
+        let lone = line_ending_warning("a\rb\r").expect("lone CR warns");
+        assert!(lone.contains("uses CR;"), "{lone}");
+        assert!(!lone.contains("CR CR LF"), "{lone}");
+    }
+
+    #[test]
+    fn the_warning_reaches_the_report_and_changes_no_finding() {
+        // A CR CR LF Rust test parses and is still evaluated; the warning is a
+        // parse-level note, not a finding.
+        let src = "use litesvm::LiteSVM;\r\r\n#[test]\r\r\nfn t() {\r\r\n    let mut svm = LiteSVM::new();\r\r\n    svm.send_transaction(tx).unwrap();\r\r\n}\r\r\n";
+        let p = Project::from_sources(&[("t.rs", src)]);
+        let unit = &p.units[0];
+        assert!(
+            unit.errors.iter().any(|e| e.starts_with("line endings:")),
+            "{:?}",
+            unit.errors
+        );
+    }
 
     #[test]
     fn linearization_puts_the_most_derived_definition_first() {

@@ -214,7 +214,10 @@ Run from a clean checkout of `main`.
 8. If the README examples, the claims block or the golden card changed:
    `REALISM_GATE_BLESS=1 cargo test --test docs`, then `cargo test --test docs`
    without the variable to prove the blocks are current.
-9. Commit, push `main`, and wait for CI to be green.
+9. Commit on a release branch, open the PR, and merge it when the required
+   checks are green. `main` is protected (PR required, all required checks);
+   a direct push to `main` is refused. Do not create the tag until the merge is
+   on `main` and its CI is green.
 10. Run the dry run above and wait for every job, including the three install
     tests, to pass.
 11. Create the annotated tag and push it:
