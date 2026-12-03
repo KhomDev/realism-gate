@@ -89,3 +89,69 @@ too. `rg-program` is the largest remaining crate (732 mutants listed).
 | `rg-program` | not run in this pass; 732 listed |
 | `rg-exec` | complete: 172 tested, 102 caught, 56 missed, 14 unviable (64.6% caught) |
 | `rg-render` | partial: 35 outcomes before the run was stopped; not claimed |
+
+## cargo-mutants on the R4 pull requests (R5 A4, 2026-12-03)
+
+The R4 gate packet said the weekly `cargo-mutants` job was "still pending" on
+PRs #80, #81, #82 and #84. It never finished: on all four runs the full
+`cargo-mutants` job was **cancelled**, and only the fast `mutants (in diff)`
+job completed (success). There is therefore **no CI mutation outcome** from
+those runs to record — not a pass, not a survival count.
+
+| Run | Branch | `mutants (in diff)` | `cargo-mutants` |
+|---|---|---|---|
+| 46976662779 | `r4/harness-correctness` (#80) | success | **cancelled** |
+| 46976672495 | `r4/release-prep` (#81) | success | **cancelled** |
+| 46978173423 | `r4/c3-blindspot-findings` (#82) | success | **cancelled** |
+| 46980280658 | `release/1.5.8` (#84) | success | **cancelled** |
+
+The per-PR "in diff" job also did not exercise the two modules this round
+cares about: #80 changed `src/mutate.rs` and `rg_rules::solana::gate`, and the
+`in-diff` job mutates only the diff's Rust, so a cancelled full run leaves
+them unmeasured by CI. The outcomes used in this round are the local
+`cargo-mutants` runs above, which are what `generator` and `gate` are judged
+against.
+
+### `rg_rules::solana::gate` — every mutant killed
+
+`cargo-mutants` 27.1.0 on `crates/rg-rules/src/solana/mod.rs` (the gate,
+`check_test`, `is_setup_for_later_tests`, `gate_with_trace`, `Gate::reason`,
+`suites`, `dump_model`), with `--test-workspace=true` so the root integration
+tests run against the mutated crate:
+
+```sh
+cargo +1.95.0-x86_64-pc-windows-gnu mutants -p rg-rules \
+  --file crates/rg-rules/src/solana/mod.rs --test-workspace=true \
+  -j 4 -t 400 --cargo-arg=--locked -o mutants/gate-r5b
+```
+
+Result: **0 missed, 0 timeout**. 12 caught, 8 unviable (the `Default::default()`
+replacements of `check_test`/`gate_with_trace`/`dump_model`/`Gate` that do not
+type-check). The 12 caught:
+
+```
+suites: vec![]                        | suites: == -> != (all 3) | suites: && -> ||
+is_setup_for_later_tests -> true      | is_setup_for_later_tests -> false
+is_setup_for_later_tests && -> ||     | is_setup_for_later_tests == -> !=
+check_test: != -> ==
+Gate::reason -> None | -> Some("") | -> Some("xyzzy")
+```
+
+Killed by the root tests because they exercise the gate end to end:
+`a_setup_test_that_later_tests_build_on_is_their_setup`,
+`a_test_that_drives_no_harness_is_reported_with_its_reason` (`tests/typescript.rs`,
+which read the `skipped` reason), the whole Solana suite in `tests/rust.rs` and
+`tests/typescript.rs` (which iterates `suites`), and `src/mutate.rs`'s
+`the_gate_refuses_a_setup_test_and_edits_nothing_in_it`.
+
+### `src/mutate.rs` — not individually justified
+
+`src/mutate.rs` lists about 250 mutants (the operators plus the string/span
+helpers `trimmed`, `matching_paren`, `arg_spans`, `find_span`, `line_start`,
+`delete_line`, `mentions`, `compact`). Running `--test-workspace` mutants over
+it is many hours, and the helpers are exercised only through the operators'
+own `#[cfg(test)]` module (22 tests: one per operator, polarity, chain
+preservation, the gate refusal, `--no-gate` labelling). The mutants there are
+**recorded, not individually justified**, by the same rule as the 1040 `rg-rules`
+survivors above: a survivor is a review lead, not a failed build. This is stated
+rather than hidden. [Certain]

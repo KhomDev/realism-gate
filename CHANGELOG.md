@@ -66,6 +66,16 @@ may change in any minor release.
   PR, and merge when green (`main` is protected; a direct push is refused),
   instead of "commit, push `main`".
 
+### Tests
+
+- **The setup gate's mutants are all killed.** `cargo-mutants` over
+  `crates/rg-rules/src/solana/mod.rs` with the workspace test target reports
+  0 missed, 0 timeout (12 caught, 8 unviable). Recorded with the four R4
+  `cargo-mutants` CI run ids — all four were **cancelled**, so the CI had no
+  mutation outcome to record — in `eval/mutation/BASELINE.md` ("cargo-mutants on
+  the R4 pull requests"). `src/mutate.rs`'s ~250 mutants are recorded, not
+  individually justified, by the same rule as the `rg-rules` survivors.
+
 ## [1.5.8] - 2026-12-02
 
 ### Fixed
