@@ -582,9 +582,12 @@ report. The pipeline:
    and `--match-test` filter suites and tests before they are counted
    (src/engine.rs:185-200).
 4. Solana suites are walked the same way through `solana::suites` and
-   `solana::check_test` (src/engine.rs:221-267); a language (`Lang::Rust` or
-   `Lang::TypeScript`) is attached per finding so the help text can vary
-   (src/engine.rs:259-264).
+   `solana::check_test`; a language (`Lang::Rust` or `Lang::TypeScript`) is
+   attached per finding so the help text can vary. `check_test` returns the
+   `Gate` alongside the findings: a test the rules do not read (no harness, or
+   setup for later tests) is recorded as a skipped note with the gate's reason
+   and counted in `summary.skipped`, and it never decides the exit status
+   (`src/engine.rs`, `crates/rg-rules/src/solana/mod.rs`).
 5. Declaration-only rules run once per run against the declaration text
    (src/engine.rs:269-273).
 6. Findings are sorted by `(file, line, column, rule)` (src/engine.rs:276-278)

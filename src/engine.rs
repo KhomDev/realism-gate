@@ -12,7 +12,7 @@ use regex::Regex;
 // The report types live in `rg-model`, below the renderers that consume them.
 // Re-exported here so `realism_gate::engine::{Report, Summary, ...}` keeps the
 // path the published 1.4.0 library exposed.
-pub use rg_model::report::{ChangedSince, ParseError, Report, Summary};
+pub use rg_model::report::{ChangedSince, ParseError, Report, SkippedTest, Summary};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Index used in [`Raw::unit`] for findings filed against the declaration.
@@ -85,6 +85,9 @@ pub fn analyze(
     // (rule, file, line, column) -> finding, so a setUp() line shared by many
     // tests is reported once, listing them all.
     let mut merged: BTreeMap<(String, u32, u32, &'static str), Finding> = BTreeMap::new();
+    // Tests the Solana rules did not read, with the gate's reason. Reported as
+    // `note`-level lines; they never decide the exit status.
+    let mut skipped_tests: Vec<SkippedTest> = Vec::new();
     let mut summary = Summary {
         files: project.units.len(),
         ..Summary::default()
@@ -243,17 +246,31 @@ pub fn analyze(
             {
                 continue;
             }
-            // A test that drives no Solana harness is not a PoC.
-            let Some(raws) = solana::check_test(
+            // A test the rules do not read (no harness, or setup for later
+            // tests) is not a PoC of its own. It is reported as a skipped test
+            // with the gate's reason so a run that finds nothing on it does not
+            // read as "clean". It is not counted as a test, and it never decides
+            // the exit status.
+            let (gate, raws) = solana::check_test(
                 project,
                 &scopes,
                 &suite,
                 test,
                 &declared,
                 opts.program_model.as_ref(),
-            ) else {
+            );
+            if gate != solana::Gate::Checked {
+                let reason = gate.reason().unwrap_or_default().to_string();
+                summary.skipped += 1;
+                skipped_tests.push(SkippedTest {
+                    file: suite_file.to_string(),
+                    suite: suite.name.clone(),
+                    test: test.name.clone(),
+                    reason,
+                });
                 continue;
-            };
+            }
+            let Some(raws) = raws else { continue };
             if !counted {
                 summary.suites += 1;
                 counted = true;
@@ -360,6 +377,7 @@ pub fn analyze(
         fragment: false,
         changed_since: None,
         findings,
+        skipped_tests,
         parse_errors,
         ignored_policy: Vec::new(),
         claims: None,

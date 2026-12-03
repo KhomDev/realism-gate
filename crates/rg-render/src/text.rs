@@ -166,13 +166,22 @@ pub fn render(report: &Report, opts: TextOptions) -> String {
     let p = Paint { on: opts.color };
     let s = &report.summary;
     let mut out = String::new();
+    let tests = if s.skipped > 0 {
+        format!(
+            "{}, {} not read",
+            plural(s.tests, "test", "tests"),
+            s.skipped
+        )
+    } else {
+        plural(s.tests, "test", "tests")
+    };
     out.push_str(&format!(
         "{} {}  ·  {}  ·  {}  ·  {}\n",
         p.bold(TOOL),
         VERSION,
         plural(s.files, "file", "files"),
         plural(s.suites, "suite", "suites"),
-        plural(s.tests, "test", "tests"),
+        tests,
     ));
     if let Some(d) = &report.declaration {
         out.push_str(&format!("declaration  {}\n", sanitize(d)));
@@ -243,6 +252,32 @@ pub fn render(report: &Report, opts: TextOptions) -> String {
             ));
         }
         out.push('\n');
+    }
+
+    if !report.skipped_tests.is_empty() {
+        let mut shown: Option<&str> = None;
+        for t in &report.skipped_tests {
+            if shown != Some(t.file.as_str()) {
+                out.push_str(&format!("{}\n", p.bold(&sanitize(&t.file))));
+                shown = Some(t.file.as_str());
+            }
+            let who = if t.test.is_empty() {
+                p.dim(&sanitize(&t.suite))
+            } else {
+                format!(
+                    "{}::{}",
+                    p.dim(&sanitize(&t.suite)),
+                    p.dim(&sanitize(&t.test))
+                )
+            };
+            out.push_str(&format!(
+                "  {}  skipped  {}\n",
+                p.severity(Severity::Note),
+                who
+            ));
+            out.push_str(&wrap(&sanitize(&t.reason), 9, 96));
+            out.push('\n');
+        }
     }
 
     if !report.parse_errors.is_empty() {
@@ -388,6 +423,7 @@ mod tests {
                 ignored_suppression: None,
                 ignored_reason: None,
             }],
+            skipped_tests: vec![],
             parse_errors: vec![crate::engine::ParseError {
                 file: "p.sol\n  error RG01 parsed".to_string(),
                 message: "bad\u{202E}source".to_string(),

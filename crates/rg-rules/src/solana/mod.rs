@@ -90,10 +90,12 @@ fn is_setup_for_later_tests(project: &Project, suite: &Suite<'_>, test: &ir::Fun
         .any(|f| f.before.iter().any(|p| p.function == index && p.setup))
 }
 
-/// Runs the rules on one test. `None` when the test is not a PoC: it drives
-/// no Solana harness, or it is a TypeScript test whose title says it sets up
-/// (`it("is initialized")`) and that later tests build on. Such a test is
-/// checked as part of the tests after it, as their setup.
+/// Runs the rules on one test. The [`Gate`] says whether the rules read it:
+/// when they do (`Gate::Checked`) the findings are in the `Some`; when they do
+/// not, the box is `None` and the gate names the reason (no Solana harness, or
+/// a TypeScript test whose title or body says it sets up, which later tests
+/// build on and are checked as their setup). The engine reports a skipped test
+/// with this reason, so "0 findings" on a gated test is never read as "clean".
 pub fn check_test(
     project: &Project,
     scopes: &trace::Scopes<'_>,
@@ -101,21 +103,44 @@ pub fn check_test(
     test: &ir::Function,
     declared: &Declared,
     program: Option<&rg_program::ProgramModel>,
-) -> Option<Vec<Raw>> {
-    if is_setup_for_later_tests(project, suite, test) {
-        return None;
+) -> (Gate, Option<Vec<Raw>>) {
+    let (gate, tr) = gate_with_trace(project, scopes, suite, test, declared);
+    if gate != Gate::Checked {
+        return (gate, None);
     }
-    let tr = trace::build(scopes, suite.unit, test);
+    let tr = tr.expect("a checked test has a trace");
     let mut env = env::Env::new(project, &tr);
     env.declared_attackers = declared.attackers.clone();
     env.declared_privileged = declared.privileged.clone();
     env.declared_victims = declared.victims.clone();
     let mut ctx = rules::Ctx::new(project, &tr, &env, &suite.name, program, declared);
     ctx.control = rules::is_control(&tr);
-    if !rules::uses_harness(&ctx) {
-        return None;
+    (gate, Some(rules::check_test(&ctx)))
+}
+
+/// The gate decision together with the trace it was made from, so a caller
+/// that reads the test does not build the trace twice.
+fn gate_with_trace<'p>(
+    project: &'p Project,
+    scopes: &trace::Scopes<'p>,
+    suite: &Suite<'p>,
+    test: &'p ir::Function,
+    declared: &Declared,
+) -> (Gate, Option<trace::Trace<'p>>) {
+    if is_setup_for_later_tests(project, suite, test) {
+        return (Gate::SetupForLaterTests, None);
     }
-    Some(rules::check_test(&ctx))
+    let tr = trace::build(scopes, suite.unit, test);
+    let mut env = env::Env::new(project, &tr);
+    env.declared_attackers = declared.attackers.clone();
+    env.declared_privileged = declared.privileged.clone();
+    env.declared_victims = declared.victims.clone();
+    let ctx = rules::Ctx::new(project, &tr, &env, &suite.name, None, declared);
+    if rules::uses_harness(&ctx) {
+        (Gate::Checked, Some(tr))
+    } else {
+        (Gate::NoHarness, None)
+    }
 }
 
 /// Whether [`check_test`] reads a test, and if not, why not.
@@ -147,7 +172,9 @@ impl Gate {
 
 /// Which gate [`check_test`] applies to `test`. A development harness that
 /// edits tests (`realism-gate mutate`) must only edit tests the rules read, or
-/// it counts a deliberate silence as a missed defect.
+/// it counts a deliberate silence as a missed defect. The `Env` carries the
+/// declared actors, exactly as [`check_test`] builds it, so the two never
+/// disagree on whether a test drives a harness.
 pub fn gate(
     project: &Project,
     scopes: &trace::Scopes<'_>,
@@ -159,7 +186,10 @@ pub fn gate(
         return Gate::SetupForLaterTests;
     }
     let tr = trace::build(scopes, suite.unit, test);
-    let env = env::Env::new(project, &tr);
+    let mut env = env::Env::new(project, &tr);
+    env.declared_attackers = declared.attackers.clone();
+    env.declared_privileged = declared.privileged.clone();
+    env.declared_victims = declared.victims.clone();
     let ctx = rules::Ctx::new(project, &tr, &env, &suite.name, None, declared);
     if rules::uses_harness(&ctx) {
         Gate::Checked

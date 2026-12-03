@@ -411,6 +411,7 @@ mod tests {
             fragment: false,
             changed_since: None,
             findings: Vec::new(),
+            skipped_tests: Vec::new(),
             parse_errors: Vec::new(),
             ignored_policy: Vec::new(),
             claims: None,

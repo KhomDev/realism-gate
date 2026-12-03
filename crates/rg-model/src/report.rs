@@ -22,6 +22,17 @@ pub struct ParseError {
     pub message: String,
 }
 
+/// A test the rules did not read, with the reason. Reported so a user does not
+/// read "0 findings" on a gated test as "clean". Added in 1.5.9.
+#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+pub struct SkippedTest {
+    pub file: String,
+    pub suite: String,
+    pub test: String,
+    /// The gate's reason, from `rg_rules::solana::Gate::reason`.
+    pub reason: String,
+}
+
 #[derive(Debug, Clone, Serialize, Default)]
 pub struct Summary {
     pub files: usize,
@@ -34,6 +45,10 @@ pub struct Summary {
     /// Allow comments ignored because they give no reason. The findings they
     /// name stay active.
     pub suppressions_ignored: usize,
+    /// Tests the rules did not read (setup for later tests, or no harness).
+    /// Informational: it never decides the exit status. Added in 1.5.9.
+    #[serde(default)]
+    pub skipped: usize,
 }
 
 fn is_false(b: &bool) -> bool {
@@ -52,6 +67,10 @@ pub struct Report {
     pub fragment: bool,
     pub changed_since: Option<ChangedSince>,
     pub findings: Vec<Finding>,
+    /// A `note`-level line per test the rules did not read. Added in 1.5.9;
+    /// omitted when empty.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped_tests: Vec<SkippedTest>,
     pub parse_errors: Vec<ParseError>,
     /// Policy files found inside the repo under review and not applied.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
