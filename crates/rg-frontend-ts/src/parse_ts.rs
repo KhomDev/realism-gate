@@ -614,16 +614,77 @@ pub fn is_setup_title(title: &str) -> bool {
         || (verb.starts_with("set") && rest.next().is_some_and(|w| w == "up"))
 }
 
-/// A test whose only transactions configure the world (an oracle or admin
+/// Whole-word setup verbs for an instruction name: a word the name splits into
+/// that says the instruction configures the world. Whole-word matching (not
+/// substring) so `asset`, `offset`, `refund`, `settle` do not count as setup
+/// because they contain `set` (R4-2, the substring bug).
+const CONFIG_WORDS: &[&str] = &[
+    "set",
+    "update",
+    "config",
+    "configure",
+    "init",
+    "initialize",
+    "initialise",
+    "create",
+    "deploy",
+    "fund",
+    "mint",
+    "airdrop",
+    "bootstrap",
+    "prepare",
+    "setup",
+];
+
+/// Whether an instruction name configures the world, by whole word.
+fn instruction_configures(name: &str) -> bool {
+    rg_ir::words(name)
+        .iter()
+        .any(|w| CONFIG_WORDS.contains(&w.as_str()))
+}
+
+/// Title words that say the test is the attack. A test whose title carries one
+/// of these is never setup, whatever its instructions (B2 constraint).
+const EXPLOIT_TITLE_WORDS: &[&str] = &[
+    "exploit",
+    "attack",
+    "insecure",
+    "vulnerable",
+    "drain",
+    "steal",
+    "exploits",
+    "attacks",
+];
+
+fn title_claims_attack(title: &str) -> bool {
+    rg_ir::words(title)
+        .iter()
+        .any(|w| EXPLOIT_TITLE_WORDS.contains(&w.as_str()))
+}
+
+/// A test whose only instructions configure the world (an oracle or admin
 /// update) and whose body does not name an attacker is setup for the tests
 /// after it, even when its title does not lead with a setup verb.
+///
+/// "Only" is read from the program instructions the test sends
+/// (`program.methods.<ix>(..)`), whole-word: setup only when **every** such
+/// instruction name configures. A test that calls `initialize` to build its own
+/// vault and then `deposit_insecure` is the exploit, not setup. A title that
+/// says exploit/attack/insecure/vulnerable/drain/steal is never setup. A body
+/// with no such instruction call keeps the old reading (any configuring call
+/// name, whole-word).
 fn body_only_configures(body: &[Stmt]) -> bool {
     let mut text = String::new();
     let mut names = Vec::new();
+    let mut instructions = Vec::new();
     for s in body {
         match &s.kind {
-            StmtKind::Expr(e) | StmtKind::Return(Some(e)) => walk_body(e, &mut text, &mut names),
-            StmtKind::Decl { init: Some(e), .. } => walk_body(e, &mut text, &mut names),
+            StmtKind::Expr(e) | StmtKind::Return(Some(e)) => {
+                walk_body(e, &mut text, &mut names, &mut instructions)
+            }
+            StmtKind::Decl { init: Some(e), .. } => {
+                walk_body(e, &mut text, &mut names, &mut instructions)
+            }
             _ => {}
         }
     }
@@ -634,24 +695,13 @@ fn body_only_configures(body: &[Stmt]) -> bool {
     {
         return false;
     }
-    names.iter().any(|n| {
-        let low = n.to_ascii_lowercase();
-        [
-            "set",
-            "update",
-            "config",
-            "init",
-            "initialize",
-            "create",
-            "deploy",
-            "fund",
-        ]
-        .iter()
-        .any(|w| low.contains(w))
-    })
+    if !instructions.is_empty() {
+        return instructions.iter().all(|n| instruction_configures(n));
+    }
+    names.iter().any(|n| instruction_configures(n))
 }
 
-fn walk_body(e: &Expr, text: &mut String, names: &mut Vec<String>) {
+fn walk_body(e: &Expr, text: &mut String, names: &mut Vec<String>, instructions: &mut Vec<String>) {
     text.push_str(&e.text);
     text.push(' ');
     if let ExprKind::Call { callee, .. } = &e.kind {
@@ -662,12 +712,24 @@ fn walk_body(e: &Expr, text: &mut String, names: &mut Vec<String>) {
             }
             _ => String::new(),
         };
+        let is_instruction = match &callee.kind {
+            // `program.methods.initialize(..)`: receiver is `<x>.methods`.
+            ExprKind::Member(base, _) => {
+                matches!(&base.kind, ExprKind::Member(_, m) if m == "methods")
+            }
+            // `Program::methods::initialize(..)`: receiver is a path.
+            ExprKind::Ident(p) => p.contains("::methods::"),
+            _ => false,
+        };
+        if is_instruction {
+            instructions.push(name.clone());
+        }
         if !name.is_empty() {
             names.push(name);
         }
     }
     for c in e.children() {
-        walk_body(c, text, names);
+        walk_body(c, text, names, instructions);
     }
 }
 
@@ -1064,7 +1126,8 @@ impl<'s> Lower<'s> {
                     Mocha::Test => self.tests.push(TestRef {
                         function: f,
                         block,
-                        setup: is_setup_title(&title) || body_setup,
+                        setup: (is_setup_title(&title) || body_setup)
+                            && !title_claims_attack(&title),
                     }),
                     Mocha::Before => self.blocks[block].before.push(f),
                     _ => self.blocks[block].before_each.push(f),
@@ -2269,6 +2332,90 @@ mod tests {
         ] {
             assert!(!is_setup_title(t), "{t}");
         }
+    }
+
+    /// Whether the test called `name` is read as setup by the tests after it.
+    fn is_setup_for_later(f: &File, name: &str) -> bool {
+        let index = f
+            .functions
+            .iter()
+            .position(|x| x.test && x.name == name)
+            .expect("the test exists");
+        f.functions
+            .iter()
+            .any(|x| x.before.iter().any(|p| p.function == index && p.setup))
+    }
+
+    #[test]
+    fn instruction_words_are_matched_whole_not_as_substrings() {
+        // A setup word as a whole word configures; a longer word that merely
+        // contains it does not (`asset` is not `set`).
+        assert!(instruction_configures("set_fee"));
+        assert!(instruction_configures("initialize_market"));
+        assert!(instruction_configures("update_oracle"));
+        assert!(!instruction_configures("asset"));
+        assert!(!instruction_configures("offset"));
+        assert!(!instruction_configures("refund"));
+        assert!(!instruction_configures("settle"));
+        assert!(!instruction_configures("deposit_insecure"));
+    }
+
+    #[test]
+    fn a_test_that_initializes_and_then_attacks_is_not_setup() {
+        let f = parse(
+            r#"
+            describe("overflow", () => {
+              it("wraps the balance", async () => {
+                await program.methods.initialize(max).accounts({ vault }).rpc();
+                await program.methods.depositInsecure(one).accounts({ vault }).rpc();
+                expect(balance).to.equal(0);
+              });
+              it("rejects the overflow", async () => {
+                await program.methods.depositSecure(one).accounts({ vault }).rpc();
+              });
+            });
+            "#,
+        );
+        assert!(!is_setup_for_later(&f, "wraps the balance"));
+    }
+
+    #[test]
+    fn a_test_whose_every_instruction_configures_is_still_setup() {
+        let f = parse(
+            r#"
+            describe("overflow", () => {
+              it("wraps the balance", async () => {
+                await program.methods.initialize(max).accounts({ vault }).rpc();
+                await program.methods.setFee(one).accounts({ vault }).rpc();
+              });
+              it("rejects the overflow", async () => {
+                await program.methods.depositSecure(one).accounts({ vault }).rpc();
+              });
+            });
+            "#,
+        );
+        assert!(is_setup_for_later(&f, "wraps the balance"));
+    }
+
+    #[test]
+    fn a_title_that_says_exploit_is_never_setup() {
+        // Every instruction configures, but the title says "Insecure": not setup.
+        let f = parse(
+            r#"
+            describe("overflow", () => {
+              it("Exploits arithmetic overflow (Insecure)", async () => {
+                await program.methods.initialize(max).accounts({ vault }).rpc();
+              });
+              it("rejects", async () => {
+                await program.methods.depositSecure(one).accounts({ vault }).rpc();
+              });
+            });
+            "#,
+        );
+        assert!(!is_setup_for_later(
+            &f,
+            "Exploits arithmetic overflow (Insecure)"
+        ));
     }
 
     #[test]
