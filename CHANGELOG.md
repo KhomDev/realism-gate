@@ -10,10 +10,12 @@ may change in any minor release.
 
 ## [1.5.9] - 2026-12-04
 
-Patch release. No rule, severity, flag, default, report field, exit code or
-archive layout changed. The one visible output change is the new `skipped`
-report (a `note`-level line, a JSON field, a text-summary suffix), which by
-design changes no finding and no `--fail-on` outcome. The setup gate itself is
+Patch release. No rule, severity, flag, default, exit code or archive layout
+changed, and no existing report field changed. The visible output change is
+the new `skipped` report: a `note`-level line per skipped test, a text-summary
+suffix, and two added JSON fields (`summary.skipped` and a top-level
+`skipped_tests` array). By design it changes no finding and no `--fail-on`
+outcome. The setup gate itself is
 **not** changed in this release (C1 v2 is measured in PR #90, awaiting
 approval); it is listed under Known limits.
 
