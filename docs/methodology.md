@@ -38,10 +38,12 @@ real and match the binary.
 
 ## From precision to shipped severity (RG-A5)
 shipped = min(raised, floor cap) per rule × language. The cap is `error` with a fresh cell where
-Wilson LB ≥ 0.80 and n ≥ 16, `warn` where LB ≥ 0.50 and n ≥ 10, and `note` otherwise. Only **fresh**
+Wilson LB ≥ 0.80 and n ≥ 16, `warn` where LB ≥ 0.50 with n ≥ 10, and `note` otherwise. Only **fresh**
 cells count. No committed cell is fresh for the P2 binaries, so **every rule ships `note`** on `main`.
 Reports print the raised level next to the shipped one, and `--severity RULE=LEVEL` overrides it.
-Rules with no fresh cell read "not yet measured on fresh data".
+Rules with no fresh cell read "not yet measured on fresh data". The floor caps what a finding
+**prints**, not the build gate: `--fail-on` compares the raised severity (or the `--severity`
+override), so an unmeasured rule that fired at `error` still fails `--fail-on error`.
 
 ## What is never done
 - Pooling Solana with Solidity, one binary with another, or DEV/opened data with fresh data.

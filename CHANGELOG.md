@@ -8,6 +8,20 @@ may change in any minor release.
 
 ## [Unreleased]
 
+### Fixed
+
+- **`--fail-on` now gates on the severity a rule raised, not the
+  floor-capped level it prints.** Since the RG-A5 precision floor every
+  unmeasured rule ships `note`, so `--fail-on warn`/`error` (and the default
+  `--fail-on error`) could never fail a build. A planted fake PoC passed the
+  gate while the finding printed "raised error, shipped note". A
+  finding now carries a gate severity — its raised level, or its `--severity`
+  override — and `Report::fails` compares that, so `--fail-on warn` fails on a
+  raised-`warn` or `error` finding even though it prints as a note. The printed
+  severity and the JSON `measured` record are unchanged, and `--severity
+  RULE=LEVEL` still overrides both the printed level and the gate. Exit codes
+  in `tests/golden/manifest.json` move accordingly; no stdout byte changes.
+
 ## [1.5.9] - 2026-12-04
 
 Patch release. No rule, severity, flag, default, exit code or archive layout

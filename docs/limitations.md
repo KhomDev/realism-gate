@@ -278,8 +278,10 @@ provenance.
 - **No P2 precision at all yet.** The DEV run of the release binary is counted
   (`docs/precision.md`, "P2R-2 DEV-ONLY run"), but it has not been labelled.
 - **Every rule ships `note`.** The floor needs fresh cells, and none exists. The raised level is shown
-  next to the shipped one. A user who wants a gate uses `--severity RULE=LEVEL` or `--fail-on note`,
-  knowing that the level is not backed by a fresh measurement.
+  next to the shipped one. The floor caps only what the finding prints: `--fail-on` compares each
+  finding's raised severity, so a rule that fired at `warn` or `error` still fails a build at the
+  matching `--fail-on` level even while it ships at `note`. `--severity RULE=LEVEL` overrides both the
+  printed level and the gate, and `--fail-on never` turns the gate off.
 - **Solana FINAL is small** (J11 + X13 + A2 units). Some Solana rule cells cannot reach the floor's
   n ≥ 16 at FINAL, whatever their precision, so those rules will stay at `note`.
 - **`solidity-poc-v3` is excluded.** Its 35 units are near-copies of the opened DeFiHackLabs tree.

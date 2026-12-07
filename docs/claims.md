@@ -201,6 +201,11 @@ CLAIMS  COMPLETE  every claim is shown by the PoC
 
 Three things about that table are deliberate:
 
+- **`--fail-on` compares the raised severity, not the printed one.** The RG-A5
+  precision floor caps what a finding prints (every unmeasured rule ships
+  `note`), but the gate follows what the rule detected — or its `--severity`
+  override — so an unmeasured rule at `error` still exits 1 under `--fail-on
+  error`. `--fail-on never` is the way to run without the rule gate.
 - **`--fail-on` does not suppress a claim failure.** `--fail-on never` turns
   rule findings off; a `CONTRADICTED` claim still exits 1. The claim table is
   about the report holding up, not about a rule's severity.

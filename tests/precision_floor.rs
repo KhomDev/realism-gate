@@ -293,8 +293,18 @@ fn the_binary_ships_findings_at_the_floor_and_prints_their_record() {
         "tests/fixtures/ts_shared",
         "tests/fixtures/move",
     ] {
+        // The floor caps the printed severity, so the default gate still sees
+        // the raised level: `--fail-on never` isolates the shipping assertion.
         let out = std::process::Command::new(env!("CARGO_BIN_EXE_realism-gate"))
-            .args(["check", dir, "--no-declaration", "--format", "json"])
+            .args([
+                "check",
+                dir,
+                "--no-declaration",
+                "--format",
+                "json",
+                "--fail-on",
+                "never",
+            ])
             .current_dir(root)
             .output()
             .expect("binary runs");
@@ -310,7 +320,7 @@ fn the_binary_ships_findings_at_the_floor_and_prints_their_record() {
             assert_eq!(record["status"], "unmeasured", "{dir} {rule} {lang}");
             assert_eq!(record["floor"], "note", "{dir} {rule} {lang}");
         }
-        // Nothing ships at error, so the default `--fail-on error` passes.
+        // Nothing ships at error; the floor caps the printed level.
         assert_eq!(out.status.code(), Some(0), "{dir}");
     }
     for lang in ["solidity", "rust", "typescript", "move"] {

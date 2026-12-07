@@ -409,7 +409,7 @@ realism-gate explain RULE
 realism-gate init
 ```
 
-Exit status for `check`: `0` nothing at or above `--fail-on`, no claim is `CONTRADICTED`, and the binding is structured; `1` a finding is at or above `--fail-on`, **or** a claim is `CONTRADICTED`, **or** the claims were inferred; `2` the inputs could not be read. `--fail-on` does not suppress the claim failures, and `--no-fail-on-claims` is the documented escape hatch. `init-claims` exits `0` on a write and `2` on an error. `verify-fix` exits `0` when the PoC passed before the patch and failed after it, `1` when the bug did not reproduce or the PoC still passes, `2` when forge did not run the test or the project is unsafe to run. The full table is in [docs/claims.md](docs/claims.md#exit-codes).
+Exit status for `check`: `0` nothing at or above `--fail-on`, no claim is `CONTRADICTED`, and the binding is structured; `1` a finding is at or above `--fail-on`, **or** a claim is `CONTRADICTED`, **or** the claims were inferred; `2` the inputs could not be read. `--fail-on` compares each finding's raised severity (what the rule detected, or its `--severity` override), not the floor-capped level it prints, so an unmeasured rule that fired at `error` still fails `--fail-on error`. `--fail-on` does not suppress the claim failures, and `--no-fail-on-claims` is the documented escape hatch. `init-claims` exits `0` on a write and `2` on an error. `verify-fix` exits `0` when the PoC passed before the patch and failed after it, `1` when the bug did not reproduce or the PoC still passes, `2` when forge did not run the test or the project is unsafe to run. The full table is in [docs/claims.md](docs/claims.md#exit-codes).
 
 ## Limits
 

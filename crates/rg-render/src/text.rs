@@ -411,6 +411,7 @@ mod tests {
                 slug: "fake-slug",
                 severity: Severity::Warn,
                 raised: Severity::Warn,
+                gate: Severity::Warn,
                 file: "x.sol\n  error RG01 fake".to_string(),
                 line: 1,
                 column: 1,
