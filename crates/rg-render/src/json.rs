@@ -121,6 +121,7 @@ mod tests {
                 slug: "no-assertion",
                 severity: Severity::Note,
                 raised: Severity::Note,
+                gate: Severity::Note,
                 file: "tests/poc.js".into(),
                 line: 3,
                 column: 1,

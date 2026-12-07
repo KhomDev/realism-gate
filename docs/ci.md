@@ -262,12 +262,13 @@ tar xzf "realism-gate-${version#v}-$target.tar.gz"
 
 Exit status: 0 when no active finding reaches `--fail-on`, no claim is
 `CONTRADICTED` and the binding is structured; 1 when a finding reaches
-`--fail-on`, **or** a claim is `CONTRADICTED`, **or** the claims were inferred;
-2 on a usage, input, configuration or declaration error. `--fail-on` does not
-suppress a claim failure, and `--no-fail-on-claims` is the escape hatch. A run
-that finds no test suite at all (nothing parsed, nothing matched
-`--match-contract`, or everything excluded) exits 2 rather than reporting a
-clean result.
+`--fail-on` (the gate compares each finding's raised severity, or its
+`--severity` override, not the floor-capped level it prints), **or** a claim is
+`CONTRADICTED`, **or** the claims were inferred; 2 on a usage, input,
+configuration or declaration error. `--fail-on` does not suppress a claim
+failure, and `--no-fail-on-claims` is the escape hatch. A run that finds no test
+suite at all (nothing parsed, nothing matched `--match-contract`, or everything
+excluded) exits 2 rather than reporting a clean result.
 
 ## Formats
 

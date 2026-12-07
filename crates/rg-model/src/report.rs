@@ -88,8 +88,10 @@ impl Report {
         self.findings.iter().filter(|f| f.is_active())
     }
 
-    /// Whether any active finding is at or above `level`.
+    /// Whether any active finding is at or above `level`. Compares the finding's
+    /// gate severity (what the rule raised, or its `--severity` override), not
+    /// the floor-capped severity it prints.
     pub fn fails(&self, level: rg_ir::finding::Severity) -> bool {
-        self.active().any(|f| f.severity >= level)
+        self.active().any(|f| f.gate >= level)
     }
 }

@@ -49,6 +49,12 @@ pub struct Finding {
     /// `--severity` override. Rendered in the finding's `measured` record.
     #[serde(skip)]
     pub raised: Severity,
+    /// The level `--fail-on` compares against: the rule's raised severity, or
+    /// the `--severity` override when one is given. The precision floor caps
+    /// the reported `severity`, not the gate, so an unmeasured rule still
+    /// fails a build when its rule fired at that level.
+    #[serde(skip)]
+    pub gate: Severity,
     pub file: String,
     pub line: u32,
     pub column: u32,
@@ -105,6 +111,7 @@ mod tests {
             slug: "attacker-holds-privilege",
             severity: Severity::Error,
             raised: Severity::Error,
+            gate: Severity::Error,
             file: "tests/poc.t.sol".to_string(),
             line: 1,
             column: 1,
