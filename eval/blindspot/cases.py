@@ -200,3 +200,54 @@ case("ts-rg04-blind", "typescript", "blind", "ts-rg04", "RG04",
      "overwrites the vault account's state in a helper",
      ts("  forceState(poolPda);\n  await program.methods.withdraw(new BN(1)).accounts({ recipient: attacker.publicKey }).signers([attacker]).rpc();\n  assert.isAbove(await provider.connection.getBalance(attacker.publicKey), 0);\n",
         "import { LiteSVM } from \"litesvm\";\nconst svm = new LiteSVM();\nconst poolPda = Keypair.generate().publicKey;\nfunction forceState(k: PublicKey) { const a = svm.getAccount(k)!; a.data.fill(0, 8, 16); svm.setAccount(k, a); }\n"), ".ts")
+
+# ------------------------------------- Setup gate: the exploit test initializes
+# These three hit the TypeScript "setup for later tests" gate (R5 B3). The
+# exploit test calls `program.methods.initialize(..)` first to build its own
+# vault, then attacks, and the body names no attacker — so v1.5.8's
+# `body_only_configures` (ANY configuring call) marks it setup, and a second
+# test in the same describe makes it "setup for the tests after it", so the rule
+# never ran on it. C1 v2 reads it (every instruction must configure; `withdraw`
+# does not). The exploit test is the one named `exploit`.
+def gate(attack: str, extra: str = "") -> str:
+    return (
+        TS_HEAD
+        + extra
+        + 'it("exploit", async () => {\n'
+        + GATE_INIT
+        + attack
+        + "});\n"
+        + 'it("blocks it", async () => {\n'
+        + "  const v = await provider.connection.getBalance(recipient);\n"
+        + "  assert.isAbove(v, 10);\n"
+        + "});\n"
+    )
+
+
+GATE_INIT = "  await program.methods.initialize(new BN(100)).accounts({ vault: recipient, authority: admin.publicKey }).signers([payer]).rpc();\n"
+
+case("ts-gate-rg08-direct", "typescript", "direct", "ts-gate-rg08", "RG08",
+     "initializes its own vault, then attacks and asserts nothing",
+     gate("  await program.methods.withdraw(new BN(1)).accounts({ recipient: recipient }).signers([payer]).rpc();\n"), ".ts")
+case("ts-gate-rg08-blind", "typescript", "blind", "ts-gate-rg08", "RG08",
+     "initializes, then its only 'check' is a helper that logs",
+     gate("  await program.methods.withdraw(new BN(1)).accounts({ recipient: recipient }).signers([payer]).rpc();\n  await report(recipient);\n",
+          "async function report(k: PublicKey) { console.log((await provider.connection.getBalance(k))); }\n"),
+     ".ts")
+case("ts-gate-rg09-direct", "typescript", "direct", "ts-gate-rg09", "RG09",
+     "initializes its own vault, then asserts a value equals itself",
+     gate("  await program.methods.withdraw(new BN(1)).accounts({ recipient: recipient }).signers([payer]).rpc();\n  const after = await provider.connection.getBalance(recipient);\n  assert.equal(after, after);\n"), ".ts")
+case("ts-gate-rg09-blind", "typescript", "blind", "ts-gate-rg09", "RG09",
+     "initializes, then its only assertion is a helper that compares a value with itself",
+     gate("  await program.methods.withdraw(new BN(1)).accounts({ recipient: recipient }).signers([payer]).rpc();\n  verify(await provider.connection.getBalance(recipient));\n",
+          "function verify(x: number) { assert.equal(x, x); }\n"),
+     ".ts")
+case("ts-gate-rg02-direct", "typescript", "direct", "ts-gate-rg02", "RG02",
+     "initializes its own vault, then the privileged step is signed by the admin",
+     gate("  await program.methods.setFee(10_000).accounts({ admin: admin.publicKey }).signers([admin]).rpc();\n  await program.methods.withdraw(new BN(1)).accounts({ recipient: recipient }).signers([payer]).rpc();\n  assert.isAbove(await provider.connection.getBalance(recipient), 0);\n"), ".ts")
+case("ts-gate-rg02-blind", "typescript", "blind", "ts-gate-rg02", "RG02",
+     "initializes, then the admin signs inside a wrapper the exploit calls",
+     gate("  await asAdmin(program.methods.setFee(10_000).accounts({ admin: admin.publicKey }));\n  await program.methods.withdraw(new BN(1)).accounts({ recipient: recipient }).signers([payer]).rpc();\n  assert.isAbove(await provider.connection.getBalance(recipient), 0);\n",
+          "async function asAdmin(b: any) { await b.signers([admin]).rpc(); }\n"),
+     ".ts")
+
