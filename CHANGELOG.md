@@ -8,6 +8,39 @@ may change in any minor release.
 
 ## [Unreleased]
 
+## [1.6.0] - 2026-12-09
+
+Minor release, milestone "C1 v2 setup gate and --fail-on gate". Two changes
+are visible to users. First, the TypeScript setup gate now reads which
+instructions a test sends, so rule findings on TypeScript tests change.
+Second, `--fail-on` now fails on findings that it could not fail on before.
+No rule id, rule severity, flag, default `--fail-on`, JSON field or archive
+layout changed. The exit code changes only where `--fail-on` was broken.
+
+### Changed
+
+- **C1 v2: the TypeScript setup gate reads the instructions a test sends**
+  (`crates/rg-frontend-ts/src/parse_ts.rs`, PR #90). A test counts as setup for
+  later tests only when every `program.methods.<ix>(..)` call it makes is a
+  configuring instruction. The match is on whole words, so `asset`, `offset`,
+  `refund` and `settle` no longer match `set`. A test whose title says
+  exploit, attack, insecure, vulnerable, drain or steal is never setup. A body
+  with no `program.methods` call keeps the old reading. This is a
+  rule-behaviour change. It was pre-registered in
+  `eval/recall/AMENDMENT-R5-C1-V2-PREREG.md` and measured in
+  `eval/recall/B3-C1-V2-EVALUATION-2026-12-03.md`:
+  - Ungated mutation recall, TypeScript: RG08 48/68 to 49/68, RG09 38/68 to
+    49/68.
+  - 708-file corpus delta, blind labels: 16 findings added (4 TP, 12 FP) and
+    7 removed (1 TP, 6 FP). Most added FPs come from the tool flagging
+    functional and integration tests that are not PoCs (RG02, RG03). The
+    removed TP is `1_woofi_swap.ts:354` `swap_from_usdc_to_sol`. That test
+    makes real swaps with no assertion of its own, and the asserts it inherits
+    now suppress RG08.
+  - Blind-spot set: the three new gate pairs are caught 5/6, up from 0/6.
+    Across the whole set, direct is 14/20 to 17/20 and blind is 13/20 to
+    15/20.
+
 ### Fixed
 
 - **`--fail-on` now gates on the severity a rule raised, not the
@@ -21,6 +54,13 @@ may change in any minor release.
   severity and the JSON `measured` record are unchanged, and `--severity
   RULE=LEVEL` still overrides both the printed level and the gate. Exit codes
   in `tests/golden/manifest.json` move accordingly; no stdout byte changes.
+
+### Library API
+
+- `rg_ir::finding::Finding` gains a public `gate: Severity` field. It is
+  `#[serde(skip)]`, so no report output changes. Code that builds a `Finding`
+  with a struct literal must set it. The library crates carry no API stability
+  guarantee outside `realism-gate` (see RELEASING.md).
 
 ## [1.5.9] - 2026-12-04
 
@@ -1528,7 +1568,8 @@ First release.
 - A pinned public-corpus benchmark (`scripts/bench-corpus.sh`,
   `bench/defihacklabs.json`, `docs/benchmark.md`), re-measured in CI.
 
-[Unreleased]: https://github.com/KhomDev/realism-gate/compare/v1.5.9...HEAD
+[Unreleased]: https://github.com/KhomDev/realism-gate/compare/v1.6.0...HEAD
+[1.6.0]: https://github.com/KhomDev/realism-gate/compare/v1.5.9...v1.6.0
 [1.5.9]: https://github.com/KhomDev/realism-gate/compare/v1.5.8...v1.5.9
 [1.5.8]: https://github.com/KhomDev/realism-gate/compare/v1.5.7...v1.5.8
 [1.5.7]: https://github.com/KhomDev/realism-gate/compare/v1.5.6...v1.5.7
