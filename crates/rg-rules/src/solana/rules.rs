@@ -1023,8 +1023,11 @@ fn no_assertion(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
             continue;
         }
         match c.class {
-            CallClass::Assert => asserts += 1,
-            CallClass::Log => logs += 1,
+            // An earlier test's assertion is that test's claim, not this
+            // test's evidence: tests share state, not proof. See
+            // docs/ts-test-model.md.
+            CallClass::Assert if !ctx.trace.ops[i].from_sibling_test => asserts += 1,
+            CallClass::Log if !ctx.trace.ops[i].from_sibling_test => logs += 1,
             _ => {}
         }
     }

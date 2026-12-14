@@ -47,6 +47,16 @@ pub struct Prior {
     pub function: usize,
     /// Whether it builds the world rather than attacks it.
     pub setup: bool,
+    /// Whether it is a test, rather than a hook or a `describe` body.
+    ///
+    /// An earlier test's **transactions** are state the later test inherits,
+    /// but its **assertions** are its own claim and never the later test's
+    /// evidence. So the trace walks a prior test as setup even when that test
+    /// is not itself setup (its title or body is not a world-builder): what
+    /// runs before is state either way. `setup` still answers the different
+    /// question the gate asks — "is this test part of the world the tests
+    /// after it build on?" — which is why the two are separate fields.
+    pub test: bool,
 }
 
 /// A function, free or in an `impl` block or class.

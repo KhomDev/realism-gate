@@ -117,6 +117,11 @@ pub struct Op<'p> {
     /// Whether the op runs inside a helper whose name says it builds the
     /// world: `setup`, `init_pool`, `TestEnv::new`.
     pub in_setup_helper: bool,
+    /// Whether the op is written in an earlier test in the same file. That
+    /// test's transactions are state the current test inherits, but its
+    /// assertions are its own claim and never the current test's evidence, so
+    /// RG08 does not count them.
+    pub from_sibling_test: bool,
     /// The call that entered the function this op is written in, when that
     /// is a helper. A transaction is usually built inside a generic `send`
     /// wrapper, so the call site is where the reader sees what it does.
@@ -351,6 +356,10 @@ struct Frame<'p> {
     function: &'p Function,
     scope: Rc<Scope<'p>>,
     setup: bool,
+    /// This function is an earlier test whose transactions the current test
+    /// inherits as state, but whose assertions are not the current test's
+    /// evidence. See [`Prior::test`].
+    sibling: bool,
     /// The call that entered this function; `None` for the test itself.
     site: Option<Site<'p>>,
 }
@@ -370,10 +379,10 @@ pub fn build<'p>(scopes: &Scopes<'p>, unit: usize, test: &'p Function) -> Trace<
     if let Some(file) = &scopes.project.units[unit].solana {
         for prior in &test.before {
             let f = &file.functions[prior.function];
-            b.walk(unit, f, Scope::new(), prior.setup, None);
+            b.walk(unit, f, Scope::new(), prior.setup, None, prior.test);
         }
     }
-    b.walk(unit, test, Scope::new(), false, None);
+    b.walk(unit, test, Scope::new(), false, None, false);
     Trace {
         ops: b.ops,
         test,
@@ -394,6 +403,7 @@ impl<'p> Builder<'p, '_> {
         scope: Scope<'p>,
         setup: bool,
         site: Option<Site<'p>>,
+        sibling: bool,
     ) {
         if self.stack.len() >= MAX_INLINE_DEPTH
             || self
@@ -408,6 +418,7 @@ impl<'p> Builder<'p, '_> {
             function: f,
             scope: Rc::new(scope),
             setup,
+            sibling,
             site,
         });
         for stmt in &f.body {
@@ -423,6 +434,7 @@ impl<'p> Builder<'p, '_> {
             unit: fr.unit,
             pos,
             in_setup_helper: fr.setup,
+            from_sibling_test: fr.sibling,
             site: fr.site,
             decl,
             scope: Rc::clone(&fr.scope),
@@ -528,7 +540,10 @@ impl<'p> Builder<'p, '_> {
             })
             .collect();
         let setup = fr.setup || is_setup_name(&f.name);
-        self.walk(unit, f, scope, setup, Some(site));
+        // A helper called from a sibling test stays part of that sibling's
+        // own claim, so it keeps the sibling flag.
+        let sibling = fr.sibling;
+        self.walk(unit, f, scope, setup, Some(site), sibling);
     }
 
     fn classify(

@@ -80,15 +80,15 @@ fn probe_alone_fires_rg08() {
 // The review's probe, after a passing sibling. Silent on 1.6.0 (the defect);
 // RG08 must fire after A2.
 #[test]
-#[ignore = "A2: the model change that makes this pass is not merged yet"]
 fn probe_after_passing_sibling_fires_rg08() {
-    assert!(has_rg08("eval/recall/fixtures/r6/sib-after-passing-sibling.ts"));
+    assert!(has_rg08(
+        "eval/recall/fixtures/r6/sib-after-passing-sibling.ts"
+    ));
 }
 
 // The five B1 sites. Each is silent on 1.6.0 because an earlier sibling's
 // assertion is counted as the later test's; each must fire after A2.
 #[test]
-#[ignore = "A2: the model change that makes this pass is not merged yet"]
 fn b1_sites_fire_rg08() {
     for f in [
         "eval/recall/fixtures/r6/b1-03-checked-add.ts",
