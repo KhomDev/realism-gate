@@ -38,8 +38,9 @@
     "b1-05-closing-authority.ts": {
       "currently": {"rg08": false, "rules": [], "tests": 2, "skipped": 0},
       "expected": {"rg08": true},
-      "why": "own expect() is in a catch, so the happy path asserts nothing; the sibling's assertion is inherited",
-      "site": ".corpus/solana-poc-v6/solana-security-patterns/examples/05-account-closure/tests/secure.ts:145"
+      "why": "log-only test (three console.log, no assertion and no transaction of its own); it is silent on 1.6.0 purely from the sibling's inherited assertion",
+      "site": ".corpus/solana-poc-v6/solana-security-patterns/examples/05-account-closure/tests/secure.ts:145",
+      "note": "The B1 diagnosis described this corpus test as being under a try/catch with its expect in the catch. The corpus file does not contain that: the test is three console.log lines. This fixture follows the file, not the diagnosis. The discrepancy is recorded, not silently resolved."
     },
     "b1-05-summary.ts": {
       "currently": {"rg08": false, "rules": [], "tests": 3, "skipped": 0},

@@ -985,6 +985,7 @@ impl<'s> Lower<'s> {
         let setup = |function: usize| Prior {
             function,
             setup: true,
+            test: false,
         };
         let mut out: Vec<Prior> = Vec::new();
         // A script's own top-level body is the test, not its setup.
@@ -1001,6 +1002,7 @@ impl<'s> Lower<'s> {
         out.extend(self.tests[..test].iter().map(|t| Prior {
             function: t.function,
             setup: t.setup,
+            test: true,
         }));
         for &b in &chain {
             out.extend(self.blocks[b].before_each.iter().copied().map(setup));

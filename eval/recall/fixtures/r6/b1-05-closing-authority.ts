@@ -2,49 +2,40 @@
 // solana-security-patterns/examples/05-account-closure/tests/secure.ts:145
 // ("Should only allow closing to authority").
 //
-// Shape: an earlier sibling asserts, then this test wraps its work in
-// try/catch where the `expect` is in the catch. Its own assertion only fires
-// on the failure path, so on the happy path it asserts nothing; and on 1.6.0
-// the sibling's assertion is inherited. After A2 RG08 must fire.
+// The corpus test is log-only: three console.log calls, no assertion, no
+// transaction of its own. Its silence on 1.6.0 comes entirely from an earlier
+// sibling's assertion being inherited. (The R5 B1 diagnosis described this
+// test as being under a `try/catch` with the `expect` in the catch; the file
+// does not contain that. This fixture follows the file.)
 import * as anchor from "@coral-xyz/anchor";
 import { expect } from "chai";
 
 describe("account-closure", () => {
-  it("Should allow closing own account", async () => {
-    const account = anchor.web3.Keypair.generate();
-    await program.methods
-      .initialize()
-      .accounts({ account: account.publicKey, owner: user.publicKey })
-      .signers([user, account])
-      .rpc();
-    await program.methods
-      .close()
-      .accounts({ account: account.publicKey, owner: user.publicKey })
-      .signers([user])
-      .rpc();
-    const closed = await program.account.vaultAccount.fetchNullable(
-      account.publicKey
-    );
-    expect(closed).to.be.null;
+  describe("Security Feature 3: Lamport Destination", () => {
+    it("Should allow closing own account", async () => {
+      const account = anchor.web3.Keypair.generate();
+      await program.methods
+        .initializeVault()
+        .accounts({ vault: account.publicKey, authority: user.publicKey })
+        .signers([user, account])
+        .rpc();
+      await program.methods
+        .closeVault()
+        .accounts({ vault: account.publicKey, authority: user.publicKey })
+        .signers([user])
+        .rpc();
+      const closed = await program.account.vault.fetchNullable(
+        account.publicKey
+      );
+      expect(closed).to.be.null;
+    });
   });
 
-  it("Should only allow closing to authority", async () => {
-    const account = anchor.web3.Keypair.generate();
-    const attacker = anchor.web3.Keypair.generate();
-    await program.methods
-      .initialize()
-      .accounts({ account: account.publicKey, owner: user.publicKey })
-      .signers([user, account])
-      .rpc();
-    try {
-      await program.methods
-        .close()
-        .accounts({ account: account.publicKey, owner: attacker.publicKey })
-        .signers([attacker])
-        .rpc();
-      console.log("attacker closed someone else's account");
-    } catch (err) {
-      expect(err.message).to.include("Unauthorized");
-    }
+  describe("Security Feature 4: Destination Validation", () => {
+    it("Should only allow closing to authority", async () => {
+      console.log("[PASS] close = authority ensures lamports go to authority");
+      console.log("   Cannot specify arbitrary destination");
+      console.log("   Anchor enforces this automatically");
+    });
   });
 });
