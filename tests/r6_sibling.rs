@@ -81,7 +81,9 @@ fn probe_alone_fires_rg08() {
 // RG08 must fire after A2.
 #[test]
 fn probe_after_passing_sibling_fires_rg08() {
-    assert!(has_rg08("eval/recall/fixtures/r6/sib-after-passing-sibling.ts"));
+    assert!(has_rg08(
+        "eval/recall/fixtures/r6/sib-after-passing-sibling.ts"
+    ));
 }
 
 // The five B1 sites. Each is silent on 1.6.0 because an earlier sibling's
