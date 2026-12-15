@@ -81,7 +81,7 @@ jobs:
   # `fail-fast: false` so one slow shard does not cancel its siblings and lose
   # their outcomes; each shard uploads its own `mutants.out/`.
   mutants-weekly:
-    name: cargo-mutants (shard ${{ matrix.shard }}/${{ strategy.job-total }})
+    name: cargo-mutants (shard ${{ matrix.shard }}/8)
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 340
