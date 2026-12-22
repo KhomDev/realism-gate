@@ -50,8 +50,7 @@
         "note": 611
       },
       "raised": {
-        "error": 16,
-        "warn": 595
+        "error": 611
       },
       "tests": 611
     },

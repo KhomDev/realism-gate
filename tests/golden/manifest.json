@@ -15,8 +15,8 @@
         "json"
       ],
       "exit": 1,
-      "stdout_sha256": "8427d70b2e69a16c24c2d08746d49ba67cb98982d181e4ffbeaaf279b3afa93b",
-      "stdout_bytes": 48926,
+      "stdout_sha256": "45f63770fe70c2f566558facdafcf994b95553614cf6842cd2ae0869e2fd2b46",
+      "stdout_bytes": 48927,
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "stderr_bytes": 0,
       "compare_stderr": true
@@ -30,8 +30,8 @@
         "sarif"
       ],
       "exit": 1,
-      "stdout_sha256": "0ed28e578991ced329499fbf4845447c829f4d51212bec0877694a033582b448",
-      "stdout_bytes": 94105,
+      "stdout_sha256": "f0b36c2dd51c0cdfb15c4e18197b7608c20d89e9a65742e3a3176dcd94a22955",
+      "stdout_bytes": 94106,
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "stderr_bytes": 0,
       "compare_stderr": true
@@ -1240,8 +1240,8 @@
         "json"
       ],
       "exit": 1,
-      "stdout_sha256": "fc6349a5f8bbbbfdb27cdef4e9ead377ed218d80451bf0d59cc1c3de7ffbdf56",
-      "stdout_bytes": 1837,
+      "stdout_sha256": "40c16d81e224c27b645ab285e6a8dcccb36a84a2f0aab0cbe2a673bdf1be13db",
+      "stdout_bytes": 1838,
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "stderr_bytes": 0,
       "compare_stderr": true
@@ -2569,8 +2569,8 @@
         "json"
       ],
       "exit": 0,
-      "stdout_sha256": "1ab3168e447e4503a4906ade672564e6d64a301bb3446ffef214ff07f3e1e135",
-      "stdout_bytes": 36993,
+      "stdout_sha256": "16f42bcf88121871eec892fb36add56f261aa68b8d29e0633c6bddcba374a0a2",
+      "stdout_bytes": 37009,
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "stderr_bytes": 0,
       "compare_stderr": true

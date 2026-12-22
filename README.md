@@ -366,7 +366,7 @@ shows why a rule exists and how it can be wrong.
 | [RG05](docs/rules/RG05.md) `code-replacement` | warn | `vm.etch` replaces a dependency |
 | [RG06](docs/rules/RG06.md) `balance-injection` | error | `deal()` writes a protocol contract's balance |
 | [RG07](docs/rules/RG07.md) `mocked-call` | warn | `vm.mockCall` invents a return value |
-| [RG08](docs/rules/RG08.md) `no-assertion` | error | the test asserts nothing |
+| [RG08](docs/rules/RG08.md) `no-assertion` | error (warn on Solana) | the test asserts nothing, even if it logs values |
 | [RG09](docs/rules/RG09.md) `tautological-assertion` | error | an assertion cannot fail |
 | [RG10](docs/rules/RG10.md) `no-baseline` | warn | a gain is asserted with no before-value |
 | [RG11](docs/rules/RG11.md) `unpinned-fork` | warn | a fork has no block number |

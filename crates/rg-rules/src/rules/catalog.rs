@@ -336,7 +336,7 @@ pub const RULES: &[RuleInfo] = &[
         slug: "no-assertion",
         title: "The test asserts nothing",
         severity: Severity::Error,
-        severity_note: "error; warn when the test logs values it never checks",
+        severity_note: "error, also when the test logs values it never checks; warn on Solana",
         summary: "No `assert*`, `require`, `vm.expect*` or `fail` runs in the test, its helpers or its callbacks.",
         why: "A test with no assertion passes whatever happens. Logging the attacker's balance is not a check: a reviewer has to read the numbers and trust that they mean what the report says. An assertion turns the claim into something the test enforces.",
         fix: "Assert the impact: the attacker's gain against a baseline, the victim's loss, or the broken invariant.",

@@ -8,6 +8,17 @@ may change in any minor release.
 
 ## [Unreleased]
 
+### Changed (severity)
+
+- **A Foundry test that only logs now fails the default gate. This is a
+  behaviour change.** RG08 raised warn when a test printed values and asserted
+  nothing, so `check` exited 0 under the default `--fail-on error`, while the
+  README listed RG08 as error. It now raises error with or without logs, as it
+  already did on Move. The findings and their shipped level (`note`) are the
+  same; the raised level and the exit code change. On DeFiHackLabs, 595 of 886
+  tests are affected. To keep the old result: `--severity RG08=warn`. Solana is
+  unchanged and still raises warn (`docs/precision.md`).
+
 ## [1.6.0] - 2026-12-09
 
 Minor release, milestone "C1 v2 setup gate and --fail-on gate". Two changes

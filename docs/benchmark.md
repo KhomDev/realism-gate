@@ -45,14 +45,18 @@ The machine-readable version is `bench/defihacklabs.json`.
 
 | | Tests | Share |
 |---|---:|---:|
-| Logs values but asserts none (RG08 raises warn) | 595 | 67.2% |
-| Neither logs nor asserts (RG08 raises error) | 16 | 1.8% |
+| Logs values but asserts none | 595 | 67.2% |
+| Neither logs nor asserts | 16 | 1.8% |
 | **No assertion of any kind** | **611** | **69.0%** |
 
 This is the corpus's convention, not a defect of each entry: a shared modifier
 logs the attacker's balance before and after, and the reader compares the
 numbers. It is exactly the habit RG08 exists to break in a bounty PoC, where
 the triager should not have to trust a log line.
+
+RG08 raises error on all 611. Until 1.6.0 it raised warn on the 595 that log, so
+the default `--fail-on error` passed them. To run a corpus with this convention
+without failing, pass `--severity RG08=warn` or `--skip RG08`.
 
 ### Every other finding, reviewed (0.1.0)
 
@@ -131,7 +135,7 @@ also prints both in its record line (`raised warn, shipped note`).
 | RG02 | 15 warn | 15 note |
 | RG04 | 10 error, 1 warn | 11 note |
 | RG05 | 4 warn | 4 note |
-| RG08 | 16 error, 595 warn | 611 note |
+| RG08 | 611 error | 611 note |
 | RG10 | 2 warn | 2 note |
 | RG11 | 1 warn | 1 note |
 | RG15 | 1 warn | 1 note |
