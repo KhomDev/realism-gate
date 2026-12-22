@@ -516,8 +516,13 @@ impl<'p> Env<'p> {
         self.values(k).into_iter().find_map(deployed_type)
     }
 
-    /// The contract type `k` is deployed as, or else declared with.
+    /// The contract type `k` is deployed as, or else declared with. An address
+    /// copied from a contract has that contract's type.
     fn contract_type(&self, k: &str) -> Option<String> {
+        self.own_contract_type(&self.origin(k))
+    }
+
+    fn own_contract_type(&self, k: &str) -> Option<String> {
         self.deployed_type(k)
             .or_else(|| {
                 self.type_of(k)
@@ -528,6 +533,34 @@ impl<'p> Env<'p> {
                     .map(str::to_string)
             })
             .map(|t| t.trim().to_string())
+    }
+
+    /// The name `k` was copied from: `v` for `address target = address(v)`.
+    /// `k` itself when nothing it was assigned leads to a known contract.
+    fn origin(&self, k: &str) -> String {
+        let mut names = vec![k.to_string()];
+        let mut next = 0;
+        while let Some(name) = names.get(next).cloned() {
+            if self.is_known_contract(&name) {
+                return name;
+            }
+            for value in self.values(&name) {
+                let inner = identity_through_wrapper(value);
+                let from = key(inner);
+                if is_identity_shaped(inner) && !names.contains(&from) {
+                    names.push(from);
+                }
+            }
+            next += 1;
+        }
+        k.to_string()
+    }
+
+    /// Whether `k` itself is deployed or declared as a contract, or is a
+    /// constant that holds a literal address.
+    fn is_known_contract(&self, k: &str) -> bool {
+        self.own_contract_type(k).is_some()
+            || (self.constants.contains(k) && self.values(k).into_iter().any(is_address_literal))
     }
 
     /// How the contract behind `k` is read, when its type is declared in the
@@ -600,6 +633,10 @@ impl<'p> Env<'p> {
         let made_eoa = self.values(k).into_iter().any(is_eoa_constructor);
         if is_user_name(k) || label_user || made_eoa || self.declared_victims.contains(k) {
             return Class::Eoa;
+        }
+        let origin = self.origin(k);
+        if origin != k {
+            return self.class_of(&origin);
         }
         if is_token_name(k) || is_token_name(&type_name) {
             return Class::Token;
