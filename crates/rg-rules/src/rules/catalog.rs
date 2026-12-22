@@ -161,13 +161,14 @@ pub const RULES: &[RuleInfo] = &[
         severity: Severity::Warn,
         severity_note: "warn; silenced only by an operator realism.yaml outside the repo under review",
         summary: "The test body pranks as an address that reads as a role (owner, admin, keeper, ...) or impersonates a protocol contract.",
-        why: "A step the exploit runs as `admin` is a step the attacker cannot sign. A setter the deployer calls in `setUp()` can be configuration of a local deployment. Moving the exploit's prank into `setUp()` to quiet this rule is not configuration: when that `setUp()` also writes storage directly, RG19 reports it. Impersonating a protocol contract (`vm.prank(address(pool))`) is never something an attacker can do.",
+        why: "A step the exploit runs as `admin` is a step the attacker cannot sign. A setter the deployer calls in `setUp()` can be configuration of a local deployment. Moving the exploit's prank into `setUp()` to quiet this rule is not configuration: when that `setUp()` also writes storage directly, RG19 reports it. Impersonating a protocol contract (`vm.prank(address(pool))`) is never something an attacker can do. The address that deployed the target is judged by what it does, whatever it is called: pranking it to make an access-controlled call uses the rights the constructor gave it.",
         fix: "Do not hide the prank in `setUp()`. If the exploit genuinely depends on a routine privileged action, declare it under `privileged:` in an operator `realism.yaml` that lives outside the repo under review, and make the report say the same.",
         bad: "function test_drain() public {\n    vm.prank(admin);\n    vault.setOracle(address(fakeOracle));\n    vm.prank(attacker);\n    vault.borrow(1_000e18);\n}",
         good: "function test_drain() public {\n    // The oracle is the live one; nothing privileged happens here.\n    vm.prank(attacker);\n    vault.borrow(1_000e18);\n}",
         false_positives: &[
             "A role word in an ordinary user's name (`managerOfFunds` for a user account). Rename the variable or declare it under `victim.identities`.",
             "`owner` used for an ERC-4626 share owner. Prefer `shareOwner` or `holder`, which the tool reads as a user.",
+            "The deployer calls a function whose name reads as access-controlled (`sweep`, `setFee`) but which anyone may call. Make the call from an unrelated address, which also proves the point.",
         ],
         move_lang: MoveNotes::Checked {
             summary: "After setup, the scenario's sender goes back to a privileged name (`next_tx(..., admin)`), or an Aptos `#[test]` signer named `admin` (or bound to `@0x1`) is passed to a call that is not `init` or `setup`.",
