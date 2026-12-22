@@ -45,7 +45,78 @@ confidence-threshold = 0.9
 # and compatible with MIT distribution; it is allowed for this crate alone.
 exceptions = [
     { allow = ["BSL-1.0"], crate = "dragonbox_ecma" },
+    { allow = ["LicenseRef-MITNC-1.0"], crate = "realism-gate" },
+    { allow = ["LicenseRef-MITNC-1.0"], crate = "rg-exec" },
+    { allow = ["LicenseRef-MITNC-1.0"], crate = "rg-frontend-move" },
+    { allow = ["LicenseRef-MITNC-1.0"], crate = "rg-frontend-rust" },
+    { allow = ["LicenseRef-MITNC-1.0"], crate = "rg-frontend-sol" },
+    { allow = ["LicenseRef-MITNC-1.0"], crate = "rg-frontend-ts" },
+    { allow = ["LicenseRef-MITNC-1.0"], crate = "rg-ir" },
+    { allow = ["LicenseRef-MITNC-1.0"], crate = "rg-model" },
+    { allow = ["LicenseRef-MITNC-1.0"], crate = "rg-program" },
+    { allow = ["LicenseRef-MITNC-1.0"], crate = "rg-render" },
+    { allow = ["LicenseRef-MITNC-1.0"], crate = "rg-rules" },
 ]
+
+# realism-gate's own licence is MITNC-1.0 (LICENSE, a custom licence with no SPDX
+# identifier). cargo-deny cannot match that text to an SPDX licence, so each own
+# crate is clarified against the exact LICENSE file (hash-pinned: a changed file
+# fails the check) and allowed for that crate alone. The third-party allow list
+# above is unchanged.
+[[licenses.clarify]]
+crate = "realism-gate"
+expression = "LicenseRef-MITNC-1.0"
+license-files = [{ path = "LICENSE", hash = 0xe3291979 }]
+
+[[licenses.clarify]]
+crate = "rg-exec"
+expression = "LicenseRef-MITNC-1.0"
+license-files = [{ path = "LICENSE", hash = 0xe3291979 }]
+
+[[licenses.clarify]]
+crate = "rg-frontend-move"
+expression = "LicenseRef-MITNC-1.0"
+license-files = [{ path = "LICENSE", hash = 0xe3291979 }]
+
+[[licenses.clarify]]
+crate = "rg-frontend-rust"
+expression = "LicenseRef-MITNC-1.0"
+license-files = [{ path = "LICENSE", hash = 0xe3291979 }]
+
+[[licenses.clarify]]
+crate = "rg-frontend-sol"
+expression = "LicenseRef-MITNC-1.0"
+license-files = [{ path = "LICENSE", hash = 0xe3291979 }]
+
+[[licenses.clarify]]
+crate = "rg-frontend-ts"
+expression = "LicenseRef-MITNC-1.0"
+license-files = [{ path = "LICENSE", hash = 0xe3291979 }]
+
+[[licenses.clarify]]
+crate = "rg-ir"
+expression = "LicenseRef-MITNC-1.0"
+license-files = [{ path = "LICENSE", hash = 0xe3291979 }]
+
+[[licenses.clarify]]
+crate = "rg-model"
+expression = "LicenseRef-MITNC-1.0"
+license-files = [{ path = "LICENSE", hash = 0xe3291979 }]
+
+[[licenses.clarify]]
+crate = "rg-program"
+expression = "LicenseRef-MITNC-1.0"
+license-files = [{ path = "LICENSE", hash = 0xe3291979 }]
+
+[[licenses.clarify]]
+crate = "rg-render"
+expression = "LicenseRef-MITNC-1.0"
+license-files = [{ path = "LICENSE", hash = 0xe3291979 }]
+
+[[licenses.clarify]]
+crate = "rg-rules"
+expression = "LicenseRef-MITNC-1.0"
+license-files = [{ path = "LICENSE", hash = 0xe3291979 }]
 
 [bans]
 # The parser's graph carries a few duplicated versions it does not control.

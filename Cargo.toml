@@ -32,7 +32,7 @@ default-members = [
 [workspace.package]
 edition = "2024"
 rust-version = "1.95"
-license = "MIT"
+license-file = "LICENSE"
 repository = "https://github.com/KhomDev/realism-gate"
 homepage = "https://khomdev.org/tools"
 
@@ -77,7 +77,7 @@ name = "realism-gate"
 version = "1.7.0"
 edition.workspace = true
 description = "Static checker for Foundry and Solana (Rust and Anchor TypeScript) PoC tests: does the proof of concept show what an unprivileged attacker can do, or only what the harness made true?"
-license.workspace = true
+license-file.workspace = true
 repository.workspace = true
 homepage.workspace = true
 readme = "README.md"
