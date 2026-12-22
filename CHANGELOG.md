@@ -8,6 +8,17 @@ may change in any minor release.
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-12-22
+
+Minor release, milestone "single-file PoCs". **Runs that passed on 1.6.0 can
+fail on 1.7.0**: a Foundry test that only logs now fails the default gate, and
+four ways to hide a fake from the rules are closed. No rule id, flag, default
+`--fail-on`, JSON field, exit code or archive layout changed.
+
+Not fixed in this release: an address passed to a helper function is not
+followed, and a contract variable named like a user (`Vault victim`) is read as
+a user's account (`docs/limitations.md`).
+
 ### Changed (severity)
 
 - **A Foundry test that only logs now fails the default gate. This is a
@@ -17,7 +28,9 @@ may change in any minor release.
   already did on Move. The findings and their shipped level (`note`) are the
   same; the raised level and the exit code change. On DeFiHackLabs, 595 of 886
   tests are affected. To keep the old result: `--severity RG08=warn`. Solana is
-  unchanged and still raises warn (`docs/precision.md`).
+  unchanged and still raises warn (`docs/precision.md`). The measured
+  reason is in-sample: 30 of 30 sampled RG08 findings on DeFiHackLabs were
+  right, 100% [89-100].
 
 ### Fixed
 
@@ -1627,7 +1640,8 @@ First release.
 - A pinned public-corpus benchmark (`scripts/bench-corpus.sh`,
   `bench/defihacklabs.json`, `docs/benchmark.md`), re-measured in CI.
 
-[Unreleased]: https://github.com/KhomDev/realism-gate/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/KhomDev/realism-gate/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/KhomDev/realism-gate/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/KhomDev/realism-gate/compare/v1.5.9...v1.6.0
 [1.5.9]: https://github.com/KhomDev/realism-gate/compare/v1.5.8...v1.5.9
 [1.5.8]: https://github.com/KhomDev/realism-gate/compare/v1.5.7...v1.5.8
