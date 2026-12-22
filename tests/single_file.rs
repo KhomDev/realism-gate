@@ -592,3 +592,94 @@ fn an_address_of_unknown_origin_is_left_alone() {
     let found = single(VAULT, &body);
     assert!(!rules(&found).contains(&"RG06"), "{found:?}");
 }
+
+/// A copy of the target's address is still the target: an alias must not hide
+/// it from RG06, in either layout.
+#[test]
+fn a_target_dealt_through_an_alias_is_caught() {
+    let deal = "vm.deal(address(v), 100 ether);";
+    let local = |code: &str| DEAL_FAKE.replace(deal, code);
+    let forms = [
+        local("address target = address(v); vm.deal(target, 100 ether);"),
+        local("address payable target = payable(address(v)); vm.deal(target, 100 ether);"),
+        local("address a = address(v); address target = a; vm.deal(target, 100 ether);"),
+        local("address target; target = address(v); vm.deal(target, 100 ether);"),
+        local(
+            "address target = abi.decode(abi.encode(address(v)), (address)); vm.deal(target, 100 ether);",
+        ),
+        local("vm.deal(target, 100 ether);")
+            .replace("Vault v;", "Vault v; address target;")
+            .replace("v = new Vault();", "v = new Vault(); target = address(v);"),
+    ];
+    for body in &forms {
+        for found in [single(VAULT, body), imported(VAULT, body)] {
+            assert_eq!(rules(&found), ["RG03", "RG06"], "{body}\n{found:?}");
+        }
+    }
+    // The finding names the contract behind the alias and why it is the target.
+    let one = single(VAULT, &forms[0]);
+    let m = message(&one, "RG06");
+    assert!(m.contains("`target` (Vault)"), "{m}");
+    assert!(m.contains("declared in the test's own file"), "{m}");
+}
+
+/// An alias of the author's own contract, of a mock or of a user is as exempt
+/// as the address it copies.
+#[test]
+fn an_alias_of_an_exempt_address_stays_exempt() {
+    let pwn = "\ncontract Pwn { Vault t; constructor(Vault x) { t = x; } function go() external payable { t.deposit{value: 1 ether}(); t.withdraw(); } receive() external payable { if (address(t).balance >= 1 ether) t.withdraw(); } }";
+    let mock =
+        "\ncontract MockFeed { uint256 public p; function set(uint256 x) external { p = x; } }";
+    for (extra, code) in [
+        (
+            pwn,
+            "Pwn p = new Pwn(v); address a = address(p); vm.deal(a, 1 ether);",
+        ),
+        (
+            mock,
+            "MockFeed f = new MockFeed(); address a = address(f); vm.deal(a, 1 ether);",
+        ),
+        ("", "address a = attacker; vm.deal(a, 1 ether);"),
+        ("", "address a = address(this); vm.deal(a, 1 ether);"),
+        (
+            "",
+            "address lp = makeAddr(\"lp\"); address a = lp; vm.deal(a, 1 ether);",
+        ),
+    ] {
+        let body = DEAL_FAKE.replace("vm.deal(address(v), 100 ether);", code);
+        let contracts = format!("{VAULT}{extra}");
+        let found = single(&contracts, &body);
+        assert!(!rules(&found).contains(&"RG06"), "{code}\n{found:?}");
+    }
+}
+
+/// A constant that holds a fork address is a target under any name, also when
+/// another constant copies it first.
+#[test]
+fn an_alias_of_a_fork_constant_is_caught() {
+    let pool = "address constant POOL = 0x6B175474E89094C44Da98b954EedeAC495271d0F;";
+    for (constants, from) in [
+        (pool.to_string(), "POOL"),
+        (format!("{pool} address constant MAIN = POOL;"), "MAIN"),
+    ] {
+        let body = DEAL_FAKE
+            .replace("Vault v;", &format!("Vault v; {constants}"))
+            .replace(
+                "vm.deal(address(v), 100 ether);",
+                &format!("address target = {from}; vm.deal(target, 1 ether);"),
+            );
+        let found = single(VAULT, &body);
+        assert!(rules(&found).contains(&"RG06"), "{from}: {found:?}");
+    }
+}
+
+/// Two names assigned from each other end the search instead of looping.
+#[test]
+fn a_circular_alias_is_left_alone() {
+    let body = DEAL_FAKE.replace(
+        "vm.deal(address(v), 100 ether);",
+        "address a; address b = a; a = b; vm.deal(a, 1 ether);",
+    );
+    let found = single(VAULT, &body);
+    assert!(!rules(&found).contains(&"RG06"), "{found:?}");
+}

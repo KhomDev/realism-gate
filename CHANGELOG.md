@@ -50,6 +50,13 @@ may change in any minor release.
   rule-behaviour change**: every rule that reads cheatcodes can now fire on
   this form, and an unreadable payload raises error.
 
+- **A copy of the target's address no longer hides it.** With
+  `address target = address(v)`, `vm.deal(target, ...)` raised nothing, because
+  the rules read `target` without looking at what it was assigned. A copied
+  address is now read as the contract it came from. **This is a rule-behaviour
+  change**: RG06 can fire on such a test, and an alias of the PoC's own helper
+  is now exempt from RG04, RG05 and RG06 like the helper itself.
+
 ### Library API
 
 - `rg_model::same_file` is new, and `rg_model::identity::Env` gains a public

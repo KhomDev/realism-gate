@@ -32,6 +32,11 @@ A tool that checks proofs should be exact about what it does not check.
   target named `Mock...` or `Attacker...` is still exempt by its name, whether
   it is declared in the file or imported. An interface declared in the test's
   file is not read as a contract under review, so RG06 is silent on it.
+- An address copied into another variable is followed back to the contract it
+  came from. An address passed to a helper function is not: `vm.deal(target)`
+  inside `fund(address target)` raises nothing.
+- A contract variable named like a user (`victim`, `user`, `alice`) is read as a
+  user's account, even when the test deploys it, so RG06 is silent on it.
 - Yul blocks are skipped, including a `call` in one that runs a cheatcode.
 - A cheatcode sent through `address(vm).call(...)` is resolved when the payload
   is `abi.encodeWithSignature`, `encodeWithSelector`, `encodeCall`, or a
