@@ -80,6 +80,31 @@ fn an_error_exits_one() {
     assert!(out.contains("FAIL"));
 }
 
+/// A test that prints a value and asserts nothing passes whatever the value
+/// is, so the default gate fails it like a test that prints nothing.
+#[test]
+fn a_log_only_exploit_fails_the_default_gate() {
+    let log_only = |extra: &[&str]| {
+        let mut args = vec![
+            "check",
+            "tests/fixtures/bad/RG08_no_assertion.t.sol",
+            "--no-declaration",
+            "--match-test",
+            "test_logsOnly",
+        ];
+        args.extend(extra);
+        run(&args)
+    };
+    let o = log_only(&[]);
+    let out = stdout(&o);
+    assert_eq!(o.status.code(), Some(1), "{out}");
+    assert!(out.contains("RG08") && out.contains("logs"), "{out}");
+    assert!(!out.contains("test_silent"), "{out}");
+    // The way back for a corpus whose convention is to print the profit.
+    let o = log_only(&["--severity", "RG08=warn"]);
+    assert_eq!(o.status.code(), Some(0), "{}", stdout(&o));
+}
+
 #[test]
 fn fail_on_controls_the_threshold() {
     let warn_only = "tests/fixtures/bad/RG11_unpinned_fork.t.sol";
