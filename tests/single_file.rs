@@ -396,13 +396,18 @@ fn being_handed_to_a_contract_that_acts_on_it_marks_the_target() {
 /// Who deployed the vault is evidence too.
 #[test]
 fn a_vault_the_attacker_deploys_is_uncertain() {
-    let body = DEAL_FAKE.replace("v = new Vault();", "vm.prank(attacker); v = new Vault();");
-    let found = single(VAULT, &body);
-    let m = message(&found, "RG06");
-    assert!(
-        m.contains("uncertain") && m.contains("the attacker deploys it"),
-        "{m}"
-    );
+    for switch in ["prank", "startPrank", "broadcast", "startBroadcast"] {
+        let body = DEAL_FAKE.replace(
+            "v = new Vault();",
+            &format!("vm.{switch}(attacker); v = new Vault();"),
+        );
+        let found = single(VAULT, &body);
+        let m = message(&found, "RG06");
+        assert!(
+            m.contains("uncertain") && m.contains("the attacker deploys it"),
+            "{switch}: {m}"
+        );
+    }
 }
 
 /// `Router` calls into the vault, as an attack contract does. It is part of the
