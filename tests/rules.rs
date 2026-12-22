@@ -135,10 +135,10 @@ fn rg07_mocked_call() {
 }
 
 #[test]
-fn rg08_no_assertion_error_and_log_only_warning() {
+fn rg08_no_assertion_is_an_error_with_or_without_logs() {
     expect(
         "tests/fixtures/bad/RG08_no_assertion.t.sol",
-        &[("RG08", Error, 16), ("RG08", Warn, 20)],
+        &[("RG08", Error, 16), ("RG08", Error, 20)],
     );
 }
 

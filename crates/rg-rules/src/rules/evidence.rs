@@ -72,26 +72,21 @@ pub fn no_assertion(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     if asserts > 0 {
         return;
     }
-    let (severity, message) = if logs > 0 {
-        (
-            Severity::Warn,
-            format!(
-                "`{}` logs {logs} value(s) but asserts none. The test passes whatever those values are; a reader has to trust the numbers.",
-                test.name
-            ),
+    let message = if logs > 0 {
+        format!(
+            "`{}` logs {logs} value(s) but asserts none. The test passes whatever those values are; a reader has to trust the numbers.",
+            test.name
         )
     } else {
-        (
-            Severity::Error,
-            format!(
-                "`{}` contains no assertion and logs nothing. It passes whatever the protocol does.",
-                test.name
-            ),
+        format!(
+            "`{}` contains no assertion and logs nothing. It passes whatever the protocol does.",
+            test.name
         )
     };
     out.push(Raw {
         rule: "RG08",
-        severity,
+        // A log is not a check: both forms pass whatever happens.
+        severity: Severity::Error,
         unit: ctx.test_unit,
         pos: test.pos,
         message,
