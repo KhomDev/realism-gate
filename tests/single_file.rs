@@ -560,3 +560,28 @@ fn a_prank_as_a_contract_of_the_file_says_what_it_is() {
     let m = message(&found, "RG02");
     assert!(m.contains("a contract under review"), "{m}");
 }
+
+/// The deployment can be out of reach, and a contract's name can start in
+/// lower case. Neither hides the target.
+#[test]
+fn a_target_deployed_out_of_sight_is_caught_whatever_its_case() {
+    for name in ["Vault", "vault"] {
+        let contracts = VAULT.replace("Vault", name);
+        let body = DEAL_FAKE.replace("Vault", name).replace(
+            &format!("v = new {name}();"),
+            &format!("v = {name}(deployCode(\"Poc.t.sol:{name}\"));"),
+        );
+        let found = single(&contracts, &body);
+        assert!(rules(&found).contains(&"RG06"), "{name}: {found:?}");
+    }
+}
+
+/// An address the test says nothing about is not a contract under test.
+#[test]
+fn an_address_of_unknown_origin_is_left_alone() {
+    let body = DEAL_FAKE
+        .replace("Vault v;", "Vault v; address sink = config.sink();")
+        .replace("vm.deal(address(v), 100 ether);", "vm.deal(sink, 1 ether);");
+    let found = single(VAULT, &body);
+    assert!(!rules(&found).contains(&"RG06"), "{found:?}");
+}
