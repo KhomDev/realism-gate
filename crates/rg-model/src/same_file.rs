@@ -803,6 +803,22 @@ mod tests {
         assert_eq!(b.reenters, some("t.pull"));
     }
 
+    /// The callback and five calls below it are read, and no further.
+    #[test]
+    fn a_callback_is_followed_to_a_fixed_depth() {
+        let chain = |last: usize| {
+            let mut code = "receive() external payable { f1(); }".to_string();
+            for k in 1..last {
+                code += &format!(" function f{k}() internal {{ f{}(); }}", k + 1);
+            }
+            body(&format!(
+                "{code} function f{last}() internal {{ t.pull(); }}"
+            ))
+        };
+        assert_eq!(chain(5).reenters, some("t.pull"));
+        assert_eq!(chain(6).reenters, None);
+    }
+
     #[test]
     fn a_state_variable_that_is_no_function_is_a_getter() {
         let source = "contract B { uint256 public pot; } contract C is B { uint256 seat; function win() external {} function seat() external {} }";

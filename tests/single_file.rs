@@ -485,27 +485,34 @@ contract Second { First t; constructor(First x) { t = x; } function go() externa
     assert!(!rules(&found).contains(&"RG06"), "{found:?}");
 }
 
-/// A contract handed only a mock acts on nothing the finding can name.
+/// A contract handed only a mock acts on nothing the finding can name, whether
+/// the mock's type says so or the variable that holds it.
 #[test]
 fn acting_on_a_mock_is_uncertain() {
-    let found = single(
-        "contract MockOracle { uint256 p; function poke() external { p = 1; } }\ncontract Desk { MockOracle o; constructor(MockOracle x) { o = x; } function go(address to) external { feed().poke(); payable(to).transfer(1); } function feed() internal view returns (MockOracle) { return o; } function sync() external { IFeed(address(o)).poke(); } }\ninterface IFeed { function poke() external; }",
-        r#"
-  Desk d; address attacker = makeAddr("attacker");
-  function setUp() public { MockOracle feed = new MockOracle(); d = new Desk(feed); }
-  function test_x() public {
+    for (ty, var) in [("MockOracle", "feed"), ("Oracle", "mockFeed")] {
+        let found = single(
+            &format!(
+                "interface IFeed {{ function poke() external; }}\ncontract {ty} {{ uint256 p; function poke() external {{ p = 1; }} }}\ncontract Desk {{ IFeed o; constructor(IFeed x) {{ o = x; }} function go(address to) external {{ o.poke(); payable(to).transfer(1); }} }}"
+            ),
+            &format!(
+                r#"
+  Desk d; {ty} {var}; address attacker = makeAddr("attacker");
+  function setUp() public {{ {var} = new {ty}(); d = new Desk(IFeed(address({var}))); }}
+  function test_x() public {{
     uint256 b = attacker.balance;
     vm.deal(address(d), 1 ether);
     vm.prank(attacker); d.go(attacker);
     assertGt(attacker.balance, b);
-  }
-"#,
-    );
-    let m = message(&found, "RG06");
-    assert!(
-        m.contains("does not show whose contract that is"),
-        "{found:?}"
-    );
+  }}
+"#
+            ),
+        );
+        let m = message(&found, "RG06");
+        assert!(
+            m.contains("does not show whose contract that is"),
+            "{ty} {var}: {found:?}"
+        );
+    }
 }
 
 /// A name that reads as a helper settles it when the code does not contradict
