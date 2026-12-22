@@ -11,7 +11,7 @@ of what they say is in `docs/precision.md`; this file is how they are made.
 | `corpus.json` | three corpora, each pinned by commit and by the sha256 of its `git ls-tree` listing | hand, hashes by `corpus.py --write` |
 | `seed.txt` | the sampling seed | hand, once |
 | `samples/<corpus>.jsonl` | the flags drawn for labelling | `sample.py` |
-| `labels/v0.2.0.jsonl` | one label per sampled flag: `true-positive`, `false-positive` or `unclear`, with a one-line reason | a person reading the flagged source |
+| `labels/v0.2.0.jsonl` | one label per sampled flag: `true-positive`, `false-positive` or `unclear`, with a one-line reason | an AI agent reading the flagged source (see "Who labelled") |
 
 The corpora:
 
