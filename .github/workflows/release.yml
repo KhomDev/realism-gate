@@ -273,7 +273,9 @@ jobs:
           path: mirror/KhomDev/realism-gate/releases/download/v${{ needs.verify.outputs.version }}
 
       - name: Install cargo-binstall
-        uses: taiki-e/install-action@0b45a05d6949463822299f3a2ec03d7ecec7c958 # cargo-binstall tag
+        uses: taiki-e/install-action@501bf3595e5fdb7b77ce4ef5d2296dfecfe6602c # v2.91.3, works without unzip on Windows
+        with:
+          tool: cargo-binstall
 
       - name: Plain archive, checksum, version, one fixture
         shell: bash

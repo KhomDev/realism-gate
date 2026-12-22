@@ -70,6 +70,10 @@ a user's account (`docs/limitations.md`).
   change**: RG06 can fire on such a test, and an alias of the PoC's own helper
   is now exempt from RG04, RG05 and RG06 like the helper itself.
 
+- **The GitHub Action works on `windows-latest` again.** The image no longer has
+  `unzip` in Git Bash, so unpacking the release failed. The action falls back to
+  7z and then to PowerShell.
+
 ### Library API
 
 - `rg_model::same_file` is new, and `rg_model::identity::Env` gains a public
