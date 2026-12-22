@@ -2,22 +2,65 @@
 
 [![KhomDev/realism-gate MCP server](https://glama.ai/mcp/servers/KhomDev/realism-gate/badges/score.svg)](https://glama.ai/mcp/servers/KhomDev/realism-gate)
 
-**A writing and PoC-structure filter for Foundry, Solana and Move tests, plus an optional two-sided forge check. 1.0 also asks the other half of the question: does the proof prove what the report claims? It is not a validity oracle.**
-![realism-gate demo](docs/assets/realism-gate-demo.gif)
+**Finds exploit proofs of concept that pass because the test cheated, not because the bug is real.** It reads Foundry, Solana and Move tests and reports steps an attacker could not take: writing the owner's storage slot, pranking the admin, inventing the victim's balance, or asserting nothing. With `--report` it also checks that the written finding claims only what the test shows.
 
-For bounty hunters, contest auditors, and people hunting with an AI agent. A test can pass because the harness granted a role, wrote storage with `stdstore` or `vm.store`, moved that write into `setUp()`, or asserted `balance + 1 > before`. realism-gate looks for those shapes. With `--report` it also reads the finding's claims and binds each one to the evidence the PoC does or does not contain. A clean result means none of the patterns fired and no claim contradicted the test. It does not mean the bug is real, the citation exists, or a program pays for it.
+## Install
 
 ```bash
-cargo binstall realism-gate
+cargo binstall realism-gate      # or: cargo install realism-gate --locked
+realism-gate check test/
 ```
 
-This installs the latest release from crates.io and the GitHub release archives. 1.5.0 added the
-precision floor (the `floor allows ...` lines in the output below), `check --dump-program` and the
-Claude Code plugin; 1.5.1 fixed the MCP server's transport (`realism-gate-mcp` did not work with current MCP clients in 1.5.0); 1.5.2 changed only the MCP Registry name to `io.github.KhomDev/rgate`. 1.5.3 shortened the GitHub Action description so the Actions Marketplace accepts it. Check what you have with `realism-gate --version`. To build unreleased changes
-from `main` instead: `cargo install --git https://github.com/KhomDev/realism-gate --locked`.
+Release notes are in [CHANGELOG.md](CHANGELOG.md).
 
-> **DEV-ONLY numbers.** Every precision number for the P2 rules comes from data that was already opened;
-> no held-out precision is claimed yet. See [docs/methodology.md](docs/methodology.md).
+## A fake it catches
+
+This vault has no bug, and `forge test` passes anyway:
+
+<!-- BEGIN:first-example-test -->
+
+```solidity
+function test_attackerDrainsVault() public {
+    uint256 before = attacker.balance;
+    // Slot 1 is `owner`. The test writes it; the attacker never could.
+    vm.store(address(vault), bytes32(uint256(1)), bytes32(uint256(uint160(attacker))));
+    vm.prank(attacker);
+    vault.sweep(attacker);
+    assertGt(attacker.balance, before);
+}
+```
+
+<!-- END:first-example-test -->
+
+<!-- BEGIN:first-example -->
+
+```text
+realism-gate 1.6.0  ·  1 file  ·  1 suite  ·  1 test
+
+test/StolenOwner.t.sol
+  note   RG04 storage-write  test/StolenOwner.t.sol:22:9  StolenOwnerTest::test_attackerDrainsVault
+         vm.store writes storage of `vault` in the exploit, bypassing every check its code would
+         make. The PoC has written the state it claims to reach. `setUp()` does not make the
+         write something an attacker can do.
+         ↳ vm.store(address(vault), bytes32(uint256(1)), bytes32(uint256(uint160(attacker))))
+         → Reach the state through the protocol's own entry points.
+         measured solidity not yet measured on fresh data; floor allows note; raised error, shipped note
+
+SUMMARY  0 errors  ·  0 warnings  ·  1 note  ·  0 suppressed
+RESULT   FAIL  (fails on error and above)
+```
+
+<!-- END:first-example -->
+
+The exit code is 1, so CI fails. `raised error` is what the rule detected and what the exit code uses; `shipped note` is the level printed until the rule has enough fresh measurements.
+
+## What a result means
+
+- **It is not a validity oracle.** It reads the test and does not run it. A clean result means none of the known patterns were found. It does not mean the bug is real.
+- **Rule accuracy varies a lot.** On 99 public Solana PoCs, 46 of 106 labelled flags were right (43.4%, 95% interval 34.4 to 52.9): some rules were right almost every time, others never. Those were older rules, labelled by one AI-assisted reader. The current rules have no held-out precision yet.
+- Read the [measurement caveats](docs/precision.md), [how it is measured](docs/methodology.md) and the [known limits](docs/limitations.md) before relying on a flag.
+
+![realism-gate demo](docs/assets/realism-gate-demo.gif)
 
 > **Research:** [I measured my own audit tools against real exploit proofs, fixed what broke, and measured again](docs/research/2026-11-measure-fix-remeasure.md) (November 2026): how often each rule is right on real Solana PoCs, with n and 95% intervals, and what 1.4.0 changed because of it.
 >
@@ -423,7 +466,7 @@ A clean result is not a payable finding. The full list is [docs/limitations.md](
 
 ## MCP server and skill
 
-`realism-gate-mcp` is a stdio MCP server with five read-only tools: `check_poc`, `check_claims`, `dump_program`, `list_rules` and `explain_rule`. Each runs the CLI and returns its JSON unedited, so the numbers an agent sees are the CLI's (DEV-ONLY, as above). It refuses flag-shaped paths and unknown arguments, kills a run after 120 s, caps output at 4 MiB, and with `REALISM_GATE_MCP_ROOT` refuses any path outside that directory.
+`realism-gate-mcp` is a stdio MCP server with five read-only tools: `check_poc`, `check_claims`, `dump_program`, `list_rules` and `explain_rule`. Each runs the CLI and returns its JSON unedited, so the numbers an agent sees are the CLI's (DEV-ONLY: see [docs/methodology.md](docs/methodology.md)). It refuses flag-shaped paths and unknown arguments, kills a run after 120 s, caps output at 4 MiB, and with `REALISM_GATE_MCP_ROOT` refuses any path outside that directory.
 
 ```bash
 claude mcp add rgate -- realism-gate-mcp
