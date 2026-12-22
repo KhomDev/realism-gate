@@ -178,7 +178,12 @@ runs:
           fi
           bash "$gate" "$dir/$name.$ext"
           if [ "$ext" = zip ]; then
-            unzip -q -o "$name.zip"
+            # The windows-latest image no longer has unzip in Git Bash. Fall
+            # back to 7z, then to PowerShell.
+            if command -v unzip >/dev/null 2>&1; then unzip -q -o "$name.zip"
+            elif command -v 7z >/dev/null 2>&1; then 7z x -y -bd "$name.zip" >/dev/null
+            else powershell.exe -NoProfile -NonInteractive -Command "Expand-Archive -Force -LiteralPath '$name.zip' -DestinationPath '.'"
+            fi
             bin="$dir/$name/realism-gate.exe"
           else
             tar xzf "$name.tar.gz"

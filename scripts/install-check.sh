@@ -79,6 +79,15 @@ assert_installed() {
     fi
 }
 
+# unpack_zip FILE: into the current directory. The windows-latest image no
+# longer has unzip in Git Bash; action.yml has the same fallbacks.
+unpack_zip() {
+    if command -v unzip >/dev/null 2>&1; then unzip -q "$1"
+    elif command -v 7z >/dev/null 2>&1; then 7z x -y -bd "$1" >/dev/null
+    else powershell.exe -NoProfile -NonInteractive -Command "Expand-Archive -Force -LiteralPath '$1' -DestinationPath '.'"
+    fi
+}
+
 from_archive() {
     local dir="$1"
     (
@@ -87,7 +96,7 @@ from_archive() {
         grep " ./$name.$ext\$" SHA256SUMS | sed 's# \./# #' > check.txt
         test -s check.txt
         if command -v sha256sum >/dev/null 2>&1; then sha256sum -c check.txt; else shasum -a 256 -c check.txt; fi
-        if [ "$ext" = zip ]; then unzip -q "$name.zip"; else tar xzf "$name.tar.gz"; fi
+        if [ "$ext" = zip ]; then unpack_zip "$name.zip"; else tar xzf "$name.tar.gz"; fi
     )
     assert_bins "$work"
     bin="$work/$name/realism-gate$exe"
