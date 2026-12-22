@@ -608,9 +608,10 @@ impl<'p> Env<'p> {
             return Class::Protocol(t);
         }
         if let Some(t) = &ty {
-            let contract_typed = t.starts_with(|c: char| c.is_ascii_uppercase());
-            let own = self.helper_types.contains(t.trim())
-                && !matches!(same_file, Some(SameFile::Target { .. }));
+            // A name in lower case is a contract's when the file declares it.
+            let declared = self.helper_types.contains(t.trim());
+            let contract_typed = declared || t.starts_with(|c: char| c.is_ascii_uppercase());
+            let own = declared && !matches!(same_file, Some(SameFile::Target { .. }));
             if contract_typed && !own {
                 return Class::Protocol(t.clone());
             }
