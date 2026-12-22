@@ -161,6 +161,7 @@ pub fn privileged_step_in_exploit(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     let env = ctx.env;
     // identity -> (first op, count, reason)
     let mut hits: BTreeMap<String, (usize, usize, String)> = BTreeMap::new();
+    let deployed = deployed_under_prank(ctx);
     for &(i, arg) in &ctx.switches {
         if !ctx.trace.ops[i].phase.is_exploit() {
             continue;
@@ -187,6 +188,7 @@ pub fn privileged_step_in_exploit(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
                 _ => None,
             },
         };
+        let reason = reason.or_else(|| acts_as_deployer(ctx, &deployed, arg));
         if let Some(reason) = reason {
             let entry = hits.entry(k).or_insert((i, 0, reason));
             entry.1 += 1;
@@ -214,6 +216,92 @@ pub fn privileged_step_in_exploit(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
         });
     }
     helper_contract_pranks(ctx, out);
+}
+
+/// A contract under review the test deploys while pranking as an address.
+struct Deployed {
+    /// The variable that holds it, and its type.
+    contract: String,
+    ty: String,
+    /// The pranked address.
+    by: String,
+    /// The op after which the deployer no longer controls it.
+    until: usize,
+}
+
+fn deployed_under_prank(ctx: &Ctx<'_, '_>) -> Vec<Deployed> {
+    let env = ctx.env;
+    let ops = &ctx.trace.ops;
+    let mut out: Vec<Deployed> = Vec::new();
+    let mut last: Option<usize> = None;
+    for (i, op) in ops.iter().enumerate() {
+        match &op.kind {
+            OpKind::Call(c) => match (&c.class, c.receiver) {
+                (CallClass::Deploy(_), _) => last = Some(i),
+                (CallClass::External, Some(r)) if HANDOVER_METHODS.contains(&c.method.as_str()) => {
+                    let k = key(r);
+                    for d in out.iter_mut().filter(|d| d.contract == k) {
+                        d.until = d.until.min(i);
+                    }
+                }
+                _ => {}
+            },
+            OpKind::Assign {
+                target,
+                value: Some(value),
+                ..
+            } => {
+                let Some(d) = last else { continue };
+                let deploy = ops[d].call().expect("deploy op is a call");
+                let CallClass::Deploy(ty) = &deploy.class else {
+                    continue;
+                };
+                if crate::identity::deployed_type(value).as_ref() != Some(ty)
+                    || !matches!(env.class_of(target), Class::Protocol(_))
+                    // `new Vault(owner)`: the constructor hands control to a role.
+                    || deploy.args.iter().any(|a| env.privileged_expr(a).is_some())
+                {
+                    continue;
+                }
+                if let Some(Sender::Switched(by)) = ctx.senders[d] {
+                    out.push(Deployed {
+                        contract: target.clone(),
+                        ty: ty.clone(),
+                        by: key(by),
+                        until: usize::MAX,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Why a prank as `arg` uses a deployer's rights: the address deployed a
+/// contract under review, and this prank makes a call on it that reads as
+/// access-controlled. An ordinary call as the deployer is left alone, since a
+/// deployer can also be a plain user of its own contract.
+fn acts_as_deployer(ctx: &Ctx<'_, '_>, deployed: &[Deployed], arg: &Expr) -> Option<String> {
+    let k = key(arg);
+    ctx.trace.ops.iter().enumerate().find_map(|(j, op)| {
+        let c = op.call().filter(|c| c.class == CallClass::External)?;
+        if !matches!(ctx.senders[j], Some(Sender::Switched(e)) if std::ptr::eq(e, arg)) {
+            return None;
+        }
+        let r = key(c.receiver?);
+        let d = deployed
+            .iter()
+            .find(|d| d.contract == r && d.by == k && j < d.until)?;
+        let gated = ctx.model_gate(j) == Some(super::ModelGate::Gated)
+            || is_access_controlled_method(&c.method);
+        gated.then(|| {
+            format!(
+                "it deployed `{r}` ({}) and here calls `{}`, which reads as access-controlled, so the step uses whatever the constructor gave the deployer",
+                d.ty, c.method
+            )
+        })
+    })
 }
 
 /// RG02 supplement: a privileged prank inside a function of a contract the PoC

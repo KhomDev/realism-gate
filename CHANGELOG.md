@@ -21,6 +21,14 @@ may change in any minor release.
   RG05, RG06, RG07, RG17 and RG19 can now fire on single-file PoCs, and a run
   that passed can fail.
 
+- **RG02 recognises the target's deployer by what it did, not by its name.** An
+  exploit that pranked the address that deployed the target raised nothing
+  unless that address was called `owner`, `admin` or similar. RG02 now also
+  fires when the exploit pranks the address that deployed the target and makes
+  a call whose name reads as access-controlled. An ordinary call from that
+  address is still silent. **This is a rule-behaviour change**; RG02 raises
+  warn, so the default gate still passes.
+
 ### Library API
 
 - `rg_model::same_file` is new, and `rg_model::identity::Env` gains a public
