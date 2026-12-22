@@ -29,11 +29,25 @@ may change in any minor release.
   address is still silent. **This is a rule-behaviour change**; RG02 raises
   warn, so the default gate still passes.
 
+- **A cheatcode sent through a low-level call is read as that cheatcode.**
+  `address(vm).call(abi.encodeWithSignature("prank(address)", owner))` was read
+  as a call to an unknown contract, so no rule saw it. `encodeWithSignature`,
+  `encodeWithSelector`, `encodeCall` and a selector packed in front of
+  `abi.encode` are now resolved when they go to `vm`, to the literal cheatcode
+  address or to a variable that holds either. When the payload cannot be read,
+  RG04 says so, because the call can be any cheatcode. **This is a
+  rule-behaviour change**: every rule that reads cheatcodes can now fire on
+  this form, and an unreadable payload raises error.
+
 ### Library API
 
 - `rg_model::same_file` is new, and `rg_model::identity::Env` gains a public
   `same_file` field. `Sender`, `replay_senders` and `is_read_method` moved from
   `rg-rules` to `rg-model`; the old paths still work.
+
+- `rg_model::cheatcall` is new. `rg_model::trace::Call` gives a resolved call
+  the cheatcode's name, arguments and class; `Call::expr` is still the call as
+  written.
 
 ## [1.6.0] - 2026-12-09
 

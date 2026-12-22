@@ -32,7 +32,13 @@ A tool that checks proofs should be exact about what it does not check.
   target named `Mock...` or `Attacker...` is still exempt by its name, whether
   it is declared in the file or imported. An interface declared in the test's
   file is not read as a contract under review, so RG06 is silent on it.
-- Yul blocks are skipped.
+- Yul blocks are skipped, including a `call` in one that runs a cheatcode.
+- A cheatcode sent through `address(vm).call(...)` is resolved when the payload
+  is `abi.encodeWithSignature`, `encodeWithSelector`, `encodeCall`, or a
+  selector packed in front of `abi.encode`, directly or through a variable. A
+  payload built any other way is reported by RG04 as unreadable. If neither the
+  address nor the payload can be read, the call looks like any other external
+  call and nothing is reported.
 
 ## It approximates
 
