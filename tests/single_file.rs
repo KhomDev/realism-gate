@@ -329,3 +329,229 @@ fn a_called_contract_beside_another_target_is_uncertain() {
         "{m}"
     );
 }
+
+/// A target with neither a ledger nor an owner check, and its test. `extra`
+/// runs before the call that wins, `setup` in setUp.
+fn game(contracts: &str, setup: &str, extra: &str) -> Vec<(String, String)> {
+    single(
+        &format!(
+            "contract Game {{ uint256 public pot; function open() external {{ pot = 1; }} function win(address to) external {{ pot = 0; payable(to).transfer(address(this).balance); }} }}\n{contracts}"
+        ),
+        &format!(
+            r#"
+  Game g; address attacker = makeAddr("attacker");
+  function setUp() public {{ g = new Game(); g.open(); {setup} }}
+  function test_win() public {{
+    uint256 b = attacker.balance;
+    vm.deal(address(g), 5 ether);
+    {extra}
+    vm.prank(attacker); g.win(attacker);
+    assertGt(attacker.balance, b);
+  }}
+"#
+        ),
+    )
+}
+
+/// The reason names a call that changes state during the exploit, not one from
+/// setUp and not a read.
+#[test]
+fn the_reason_names_the_exploits_own_call() {
+    let found = game("", "", "uint256 p = g.pot(); p;");
+    let m = message(&found, "RG06");
+    assert!(m.contains("the exploit calls `g.win`"), "{m}");
+    assert!(!m.contains("uncertain"), "{m}");
+}
+
+/// Moving a token or setting a mock is not acting on another target.
+#[test]
+fn a_token_or_a_mock_is_not_a_second_target() {
+    let others = "contract MockFeed { uint256 p; function set(uint256 x) external { p = x; } }\ninterface IERC20 { function approve(address, uint256) external; }";
+    let found = game(
+        others,
+        "",
+        "MockFeed feed = new MockFeed(); feed.set(1); IERC20 coin = IERC20(0x00000000000000000000000000000000000000A1); coin.approve(attacker, 1);",
+    );
+    let m = message(&found, "RG06");
+    assert!(!m.contains("uncertain"), "{m}");
+}
+
+#[test]
+fn being_handed_to_a_contract_that_acts_on_it_marks_the_target() {
+    let act = "contract Loop { Game t; constructor(Game x) { t = x; } function go() external { t.win(msg.sender); } }";
+    let reenter = "contract Loop { Game t; constructor(Game x) { t = x; } receive() external payable { t.win(msg.sender); } }";
+    for helper in [act, reenter] {
+        let found = game(helper, "Loop loop = new Loop(g);", "");
+        let m = message(&found, "RG06");
+        assert!(m.contains("the test hands it to `Loop`"), "{m}");
+        assert!(!m.contains("uncertain"), "{m}");
+    }
+    // A contract that only holds it says nothing about it.
+    let holder = "contract Loop { Game t; constructor(Game x) { t = x; } function peek() external view returns (Game) { return t; } }";
+    let found = game(holder, "Loop loop = new Loop(g);", "");
+    let m = message(&found, "RG06");
+    assert!(m.contains("the exploit calls `g.win`"), "{m}");
+}
+
+/// Who deployed the vault is evidence too.
+#[test]
+fn a_vault_the_attacker_deploys_is_uncertain() {
+    let body = DEAL_FAKE.replace("v = new Vault();", "vm.prank(attacker); v = new Vault();");
+    let found = single(VAULT, &body);
+    let m = message(&found, "RG06");
+    assert!(
+        m.contains("uncertain") && m.contains("the attacker deploys it"),
+        "{m}"
+    );
+}
+
+/// `Router` calls into the vault, as an attack contract does. It is part of the
+/// protocol when the test wires it into another contract.
+#[test]
+fn a_contract_wired_into_another_is_uncertain_and_a_lone_one_is_clean() {
+    let contracts = |pool: &str| {
+        format!(
+            "{VAULT}\ncontract Router {{ Vault vault; constructor(Vault v) {{ vault = v; }} function go() external {{ vault.withdraw(); }} }}\ncontract {pool} {{ address r; constructor(address x) {{ r = x; }} function setRouter(address x) external {{ r = x; }} function ping(address x) external {{ x; }} }}"
+        )
+    };
+    let run = |pool: &str, wire: &str| {
+        single(
+            &contracts(pool),
+            &format!(
+                r#"
+  Vault v; Router m; {pool} p; address lp = makeAddr("lp");
+  function setUp() public {{
+    v = new Vault(); vm.deal(lp, 10 ether); vm.prank(lp); v.deposit{{value: 10 ether}}();
+    m = new Router(v); {wire}
+    vm.deal(address(m), 1 ether);
+  }}
+  function test_x() public {{
+    uint256 before = address(v).balance;
+    m.go();
+    assertLt(address(v).balance, before);
+  }}
+"#
+            ),
+        )
+    };
+    for wire in [
+        "p = new Pool(address(m));",
+        "p = new Pool(address(0)); p.setRouter(address(m));",
+    ] {
+        let found = run("Pool", wire);
+        let m = message(&found, "RG06");
+        assert!(
+            m.contains("uncertain") && m.contains("the test hands it to `Pool`"),
+            "{wire}: {m}"
+        );
+    }
+    for (pool, wire) in [
+        ("Pool", ""),
+        ("Pool", "p = new Pool(address(0)); p.ping(address(m));"),
+        ("Attacker", "p = new Attacker(address(m));"),
+    ] {
+        let found = run(pool, wire);
+        assert!(!rules(&found).contains(&"RG06"), "{pool} {wire}: {found:?}");
+    }
+}
+
+/// An attack contract handed to a second one is still an attack contract.
+#[test]
+fn chained_exploit_helpers_are_clean() {
+    let chain = r#"
+contract First { Vault t; constructor(Vault x) { t = x; } function go() external { t.withdraw(); } }
+contract Second { First t; constructor(First x) { t = x; } function go() external { t.go(); } }
+"#;
+    let found = single(
+        &format!("{VAULT}{chain}"),
+        r#"
+  Vault v; First one; Second two; address lp = makeAddr("lp");
+  function setUp() public {
+    v = new Vault(); vm.deal(lp, 10 ether); vm.prank(lp); v.deposit{value: 10 ether}();
+    one = new First(v); two = new Second(one); vm.deal(address(one), 1 ether);
+  }
+  function test_x() public {
+    uint256 before = address(v).balance;
+    two.go();
+    assertLt(address(v).balance, before);
+  }
+"#,
+    );
+    assert!(!rules(&found).contains(&"RG06"), "{found:?}");
+}
+
+/// A contract handed only a mock acts on nothing the finding can name.
+#[test]
+fn acting_on_a_mock_is_uncertain() {
+    let found = single(
+        "contract MockOracle { uint256 p; function poke() external { p = 1; } }\ncontract Desk { MockOracle o; constructor(MockOracle x) { o = x; } function go(address to) external { feed().poke(); payable(to).transfer(1); } function feed() internal view returns (MockOracle) { return o; } function sync() external { IFeed(address(o)).poke(); } }\ninterface IFeed { function poke() external; }",
+        r#"
+  Desk d; address attacker = makeAddr("attacker");
+  function setUp() public { MockOracle feed = new MockOracle(); d = new Desk(feed); }
+  function test_x() public {
+    uint256 b = attacker.balance;
+    vm.deal(address(d), 1 ether);
+    vm.prank(attacker); d.go(attacker);
+    assertGt(attacker.balance, b);
+  }
+"#,
+    );
+    let m = message(&found, "RG06");
+    assert!(
+        m.contains("does not show whose contract that is"),
+        "{found:?}"
+    );
+}
+
+/// A name that reads as a helper settles it when the code does not contradict
+/// it, whether the name is the type's or the variable's.
+#[test]
+fn a_helper_name_is_enough_for_an_ambiguous_contract() {
+    let found = |ty: &str, var: &str| {
+        let swap = |s: &str| s.replace("Money", ty).replace("cash", var);
+        single(
+            &swap("contract Money { uint256 x; function prepare() external { x = 1; } }"),
+            &swap(
+                r#"
+  address attacker = makeAddr("attacker");
+  function test_x() public {
+    uint256 before = attacker.balance;
+    Money cash = new Money(); vm.deal(address(cash), 1 ether); cash.prepare();
+    assertGt(attacker.balance, before);
+  }
+"#,
+            ),
+        )
+    };
+    assert!(rules(&found("Money", "cash")).contains(&"RG06"));
+    for (ty, var) in [("AttackHelper", "cash"), ("Money", "helper")] {
+        let f = found(ty, var);
+        assert!(!rules(&f).contains(&"RG06"), "{ty} {var}: {f:?}");
+    }
+}
+
+/// Sending a transaction as a contract of this file is not something an
+/// attacker can do, whether the code reads like a target or like a helper.
+#[test]
+fn a_prank_as_a_contract_of_the_file_says_what_it_is() {
+    let prank = |who: &str| {
+        HONEST.replace(
+            "loop.go();",
+            &format!("vm.prank(address({who})); v.withdraw(); loop.go();"),
+        )
+    };
+    for who in ["v", "loop"] {
+        let found = single(&format!("{VAULT}{REENTER}"), &prank(who));
+        let m = message(&found, "RG02");
+        assert!(m.contains("a copy of the protocol"), "{who}: {m}");
+    }
+    let found = imported(
+        VAULT,
+        &DEAL_FAKE.replace(
+            "v.sweep(attacker);",
+            "vm.prank(address(v)); v.sweep(attacker);",
+        ),
+    );
+    let m = message(&found, "RG02");
+    assert!(m.contains("a contract under review"), "{m}");
+}

@@ -210,7 +210,11 @@ pub fn read<'p>(
                 given.entry(ty.clone()).or_default().insert(k);
             }
         }
-        if deploy || !op.phase.is_exploit() || is_read_method(&c.method) {
+        if deploy
+            || !op.phase.is_exploit()
+            || is_read_method(&c.method)
+            || Reader::new(file, &ty).is_some_and(|r| r.is_getter(&c.method))
+        {
             continue;
         }
         if !TOKEN_METHODS.contains(&c.method.as_str()) && !is_mock_name(&ty) {
@@ -256,7 +260,8 @@ pub fn read<'p>(
     }
     for (target, by) in driven {
         if let Some(e) = out.get_mut(&target) {
-            // Handed to an exploit helper is what being the target looks like.
+            // Being handed to a contract that acts like an exploit helper does not
+            // make this one part of the protocol: helpers are chained too.
             if e.handed_to.as_deref() == Some(by.as_str()) {
                 e.handed_to = None;
             }
@@ -403,6 +408,11 @@ impl<'p> Reader<'p> {
 
     fn function(&self, name: &str) -> Option<&'p Function> {
         self.linear.iter().find_map(|c| c.function(name))
+    }
+
+    /// The getter of a public state variable: `vault.pot()`.
+    fn is_getter(&self, method: &str) -> bool {
+        self.state.contains_key(method) && self.function(method).is_none()
     }
 
     fn read(&self, handed: bool) -> Body {
@@ -607,5 +617,219 @@ fn each_expr<'p>(s: &'p Stmt, f: &mut dyn FnMut(&'p Expr)) {
         StmtKind::Decl { init: Some(e), .. } => go(e, f),
         StmtKind::Emit { args, .. } => args.iter().for_each(|a| go(a, f)),
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What the body of `C` says, when the test hands it an outside contract.
+    fn body_of(source: &str, handed: bool) -> Body {
+        let unit = Box::leak(Box::new(rg_frontend_sol::parse_source("T.sol", source)));
+        Reader::new(&unit.contracts, "C").unwrap().read(handed)
+    }
+
+    /// `C` with `members`, and a bank `t` it was given.
+    fn body(members: &str) -> Body {
+        body_of(&format!("contract C {{ Bank t; {members} }}"), true)
+    }
+
+    fn some(s: &str) -> Option<String> {
+        Some(s.to_string())
+    }
+
+    #[test]
+    fn callbacks_are_known_by_name() {
+        for name in [
+            "onERC721Received",
+            "uniswapV3SwapCallback",
+            "uniswapV2Call",
+            "BiswapSwapCall",
+            "executeOperation",
+            "tokensReceived",
+        ] {
+            let b = body(&format!("function {name}() external {{ t.pull(); }}"));
+            assert_eq!(b.reenters, some("t.pull"), "{name}");
+            assert_eq!(b.drives, None, "{name}");
+            assert!(b.passive, "{name}");
+        }
+        for f in ["receive() external payable", "fallback() external"] {
+            let b = body(&format!("{f} {{ t.pull(); }}"));
+            assert_eq!(b.reenters, some("t.pull"), "{f}");
+        }
+        for name in ["go", "once", "only", "callMe"] {
+            let b = body(&format!("function {name}() external {{ t.pull(); }}"));
+            assert_eq!(b.drives, some("t.pull"), "{name}");
+            assert_eq!(b.reenters, None, "{name}");
+            assert!(!b.passive, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_contract_nobody_can_call_is_passive() {
+        assert!(body("function f() internal { t.pull(); }").passive);
+        assert!(body("constructor() { t.pull(); }").passive);
+        assert!(!body("function f() public { }").passive);
+        // A base the file does not show may add functions; an interface cannot.
+        assert!(!body_of("contract C is Base { }", true).passive);
+        assert!(body_of("contract C is IBase { }", true).passive);
+    }
+
+    #[test]
+    fn a_ledger_is_state_kept_per_caller() {
+        for (code, want) in [
+            ("bal[msg.sender] = 1;", some("bal[msg.sender]")),
+            ("address u = msg.sender; bal[u] = 1;", some("bal[u]")),
+            ("_mint(msg.sender, 1);", some("_mint(msg.sender,1)")),
+            ("_mint(to, 1);", None),
+            ("_note(msg.sender);", None),
+            ("bal[to] = 1;", None),
+        ] {
+            let f = |name: &str| format!("function {name}(address to) external {{ {code} }}");
+            assert_eq!(body(&f("put")).accounts, want, "{code}");
+            assert_eq!(
+                body(&f("onTokenGot")).accounts,
+                None,
+                "in a callback: {code}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_gate_is_a_check_of_the_caller() {
+        for (code, want) in [
+            ("require(msg.sender == owner);", some("msg.sender==owner")),
+            ("require(owner == msg.sender);", some("owner==msg.sender")),
+            (
+                "if (msg.sender != owner) revert();",
+                some("msg.sender!=owner"),
+            ),
+            ("require(msg.sender == tx.origin);", None),
+            ("require(msg.sender == address(this));", None),
+            ("require(owner == other);", None),
+            ("bool b = msg.sender > owner;", None),
+        ] {
+            let f = |name: &str| format!("function {name}() external {{ {code} }}");
+            assert_eq!(body(&f("put")).gate, want, "{code}");
+            assert_eq!(body(&f("onTokenGot")).gate, None, "in a callback: {code}");
+        }
+        let f = |name: &str, m: &str| format!("function {name}() external {m} {{ }}");
+        assert_eq!(body(&f("put", "onlyOwner")).gate, some("onlyOwner"));
+        assert_eq!(body(&f("put", "only")).gate, None);
+        assert_eq!(body(&f("put", "nonReentrant")).gate, None);
+        assert_eq!(body(&f("onTokenGot", "onlyPool")).gate, None);
+    }
+
+    #[test]
+    fn what_counts_as_acting_on_a_contract() {
+        for (code, want) in [
+            ("t.pull();", some("t.pull")),
+            // A cast is not part of the name.
+            ("Bank(x).pull();", some("x.pull")),
+            ("banks[0].pull();", some("banks.pull")),
+            ("uint256 got = t.pull();", some("t.pull")),
+            ("return t.pull();", some("t.pull")),
+            ("emit Got(t.pull());", some("t.pull")),
+            ("x.call(data);", some("x.call")),
+            // A list, a number and a token transfer are not a target.
+            ("banks.push(t);", None),
+            ("uint256 n = 1; n.mulDiv(2);", None),
+            ("t.transfer(x, 1);", None),
+            ("t.approve(x, 1);", None),
+            ("t.balanceOf(x);", None),
+            ("x.call(\"\");", None),
+            ("weth.deposit();", None),
+            ("w.withdraw(1);", None),
+        ] {
+            let b = body(&format!(
+                "Bank[] banks; IERC20 weth; IWETH w; function go(address x, bytes memory data) external returns (uint256) {{ {code} }}"
+            ));
+            assert_eq!(b.drives, want, "{code}");
+            assert_eq!(b.calls_own, None, "{code}");
+        }
+        // The same names on an ordinary contract do count.
+        assert_eq!(
+            body("function go() external { t.deposit(); }").drives,
+            some("t.deposit")
+        );
+    }
+
+    #[test]
+    fn whose_contract_it_acts_on() {
+        let go = |vars: &str, code: &str| {
+            format!("contract C {{ {vars} function go() external {{ {code} }} }}")
+        };
+        // Handed over by the test, fixed on the fork, or the caller itself.
+        for (vars, code, handed) in [
+            ("Bank t;", "t.pull();", true),
+            (
+                "Bank t = Bank(0x00000000000000000000000000000000000000A1);",
+                "t.pull();",
+                false,
+            ),
+            ("", "Bank(msg.sender).pull();", false),
+            ("", "msg.sender.call(data);", false),
+            ("", "address u = msg.sender; u.call(data);", false),
+        ] {
+            let b = body_of(&go(vars, code), handed);
+            assert!(b.drives.is_some() && b.calls_own.is_none(), "{vars} {code}");
+        }
+        // Created by the contract, a mock, or of unknown origin.
+        for (vars, code, handed) in [
+            ("Bank t;", "t.pull();", false),
+            ("Bank t = new Bank();", "t.pull();", true),
+            ("Bank t;", "t = Bank(address(new Bank())); t.pull();", true),
+            ("MockBank t;", "t.pull();", true),
+            ("Bank mockBank;", "mockBank.pull();", true),
+        ] {
+            let b = body_of(&go(vars, code), handed);
+            assert!(b.calls_own.is_some() && b.drives.is_none(), "{vars} {code}");
+        }
+    }
+
+    #[test]
+    fn a_callback_is_followed_into_its_own_functions() {
+        for call in ["_again();", "this._again();", "super._again();"] {
+            let b = body(&format!(
+                "receive() external payable {{ {call} }} function _again() internal {{ t.pull(); }}"
+            ));
+            assert_eq!(b.reenters, some("t.pull"), "{call}");
+        }
+        // Two functions that call each other end.
+        let b = body(
+            "receive() external payable { a(); } function a() internal { b(); } function b() internal { a(); t.pull(); }",
+        );
+        assert_eq!(b.reenters, some("t.pull"));
+    }
+
+    #[test]
+    fn a_state_variable_that_is_no_function_is_a_getter() {
+        let source = "contract B { uint256 public pot; } contract C is B { uint256 seat; function win() external {} function seat() external {} }";
+        let unit = rg_frontend_sol::parse_source("T.sol", source);
+        let reader = Reader::new(&unit.contracts, "C").unwrap();
+        assert!(reader.is_getter("pot"));
+        for no in ["win", "seat", "other"] {
+            assert!(!reader.is_getter(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn only_a_contract_that_calls_nothing_is_a_plain_ledger() {
+        let evidence = |accounts: bool, drives: bool, reenters: bool| Evidence {
+            accounts: accounts.then(String::new),
+            drives: drives.then(String::new),
+            reenters: reenters.then(String::new),
+            ..Evidence::default()
+        };
+        assert!(evidence(true, false, false).is_plain_ledger());
+        for (a, d, r) in [
+            (false, false, false),
+            (true, true, false),
+            (true, false, true),
+            (false, true, true),
+        ] {
+            assert!(!evidence(a, d, r).is_plain_ledger(), "{a} {d} {r}");
+        }
     }
 }
