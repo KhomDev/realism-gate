@@ -8,6 +8,58 @@ may change in any minor release.
 
 ## [Unreleased]
 
+### Changed (severity)
+
+- **A Foundry test that only logs now fails the default gate. This is a
+  behaviour change.** RG08 raised warn when a test printed values and asserted
+  nothing, so `check` exited 0 under the default `--fail-on error`, while the
+  README listed RG08 as error. It now raises error with or without logs, as it
+  already did on Move. The findings and their shipped level (`note`) are the
+  same; the raised level and the exit code change. On DeFiHackLabs, 595 of 886
+  tests are affected. To keep the old result: `--severity RG08=warn`. Solana is
+  unchanged and still raises warn (`docs/precision.md`).
+
+### Fixed
+
+- **A contract under test declared in the test's own file is no longer exempt.**
+  Every contract written next to the test was read as the PoC's own helper, so
+  `vm.deal` into it, `vm.store` over its owner slot and calls made as its
+  deployer raised nothing, and the run exited 0. The same PoC with the contract
+  imported from `src/` was caught. The tool now reads what the contract's code
+  does to tell the contract under test from an attack contract, a mock or a
+  receiver, and a finding says so when that is uncertain
+  (`docs/how-it-works.md`). **This is a rule-behaviour change**: RG03, RG04,
+  RG05, RG06, RG07, RG17 and RG19 can now fire on single-file PoCs, and a run
+  that passed can fail.
+
+- **RG02 recognises the target's deployer by what it did, not by its name.** An
+  exploit that pranked the address that deployed the target raised nothing
+  unless that address was called `owner`, `admin` or similar. RG02 now also
+  fires when the exploit pranks the address that deployed the target and makes
+  a call whose name reads as access-controlled. An ordinary call from that
+  address is still silent. **This is a rule-behaviour change**; RG02 raises
+  warn, so the default gate still passes.
+
+- **A cheatcode sent through a low-level call is read as that cheatcode.**
+  `address(vm).call(abi.encodeWithSignature("prank(address)", owner))` was read
+  as a call to an unknown contract, so no rule saw it. `encodeWithSignature`,
+  `encodeWithSelector`, `encodeCall` and a selector packed in front of
+  `abi.encode` are now resolved when they go to `vm`, to the literal cheatcode
+  address or to a variable that holds either. When the payload cannot be read,
+  RG04 says so, because the call can be any cheatcode. **This is a
+  rule-behaviour change**: every rule that reads cheatcodes can now fire on
+  this form, and an unreadable payload raises error.
+
+### Library API
+
+- `rg_model::same_file` is new, and `rg_model::identity::Env` gains a public
+  `same_file` field. `Sender`, `replay_senders` and `is_read_method` moved from
+  `rg-rules` to `rg-model`; the old paths still work.
+
+- `rg_model::cheatcall` is new. `rg_model::trace::Call` gives a resolved call
+  the cheatcode's name, arguments and class; `Call::expr` is still the call as
+  written.
+
 ## [1.6.0] - 2026-12-09
 
 Minor release, milestone "C1 v2 setup gate and --fail-on gate". Two changes

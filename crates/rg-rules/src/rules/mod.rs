@@ -10,7 +10,10 @@ mod realism;
 use crate::identity::{Env, key};
 use crate::ir::{Expr, Pos};
 use crate::project::{Project, Suite};
-use crate::trace::{CallClass, Phase, Trace};
+use crate::trace::Trace;
+// Moved to `rg-model`, where the identity model reads them too; re-exported
+// so rules and callers keep using `rules::replay_senders`.
+pub use crate::trace::{Sender, replay_senders};
 pub use catalog::{Lang, MoveNotes, RULES, RuleInfo, SolanaNotes, rule};
 // Moved to `rg-ir` with the other display helpers; re-exported so rules and
 // callers keep using `rules::snippet`.
@@ -27,15 +30,6 @@ pub struct Raw {
     pub pos: Pos,
     pub message: String,
     pub evidence: String,
-}
-
-/// Who sends a call.
-#[derive(Debug, Clone, Copy)]
-pub enum Sender<'p> {
-    /// The test contract itself.
-    This,
-    /// The address the most recent prank, hoax or broadcast switched to.
-    Switched(&'p Expr),
 }
 
 /// Everything a rule can look at for one test.
@@ -162,67 +156,6 @@ impl<'p> Ctx<'p, '_> {
             Sender::Switched(e) => Some(key(e)),
         }
     }
-}
-
-/// Replays the trace's sender switches. A one-shot prank applies to the next
-/// external call or deployment; a persistent one lasts until it is stopped or
-/// replaced. Each phase starts as the test contract, which is how Foundry runs
-/// `setUp()`, the test, and a callback the protocol triggers.
-pub fn replay_senders<'p>(trace: &Trace<'p>) -> (Vec<Option<Sender<'p>>>, Vec<(usize, &'p Expr)>) {
-    let mut senders = vec![None; trace.ops.len()];
-    let mut switches = Vec::new();
-    let mut once: Option<&'p Expr> = None;
-    let mut persistent: Option<&'p Expr> = None;
-    let mut phase = Phase::Setup;
-    for (i, op) in trace.ops.iter().enumerate() {
-        if op.phase != phase {
-            phase = op.phase;
-            once = None;
-            persistent = None;
-        }
-        let Some(call) = op.call() else { continue };
-        let first = call.args.first();
-        match (&call.class, call.method.as_str()) {
-            (CallClass::Cheat, "prank") | (CallClass::StdCheat, "hoax") => {
-                if let Some(a) = first {
-                    once = Some(a);
-                    switches.push((i, a));
-                }
-            }
-            (CallClass::Cheat, "startPrank")
-            | (CallClass::Cheat, "changePrank")
-            | (CallClass::StdCheat, "changePrank")
-            | (CallClass::StdCheat, "startHoax") => {
-                if let Some(a) = first {
-                    persistent = Some(a);
-                    switches.push((i, a));
-                }
-            }
-            (CallClass::Cheat, "broadcast") => {
-                once = first;
-                if let Some(a) = first {
-                    switches.push((i, a));
-                }
-            }
-            (CallClass::Cheat, "startBroadcast") => {
-                persistent = first;
-                if let Some(a) = first {
-                    switches.push((i, a));
-                }
-            }
-            (CallClass::Cheat, "stopPrank") | (CallClass::Cheat, "stopBroadcast") => {
-                persistent = None;
-            }
-            (CallClass::External, _) | (CallClass::Deploy(_), _) => {
-                senders[i] = Some(match once.take().or(persistent) {
-                    Some(e) => Sender::Switched(e),
-                    None => Sender::This,
-                });
-            }
-            _ => {}
-        }
-    }
-    (senders, switches)
 }
 
 /// Runs every rule on one test. Rules that read only the declaration run

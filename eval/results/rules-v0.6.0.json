@@ -611,7 +611,7 @@
       }
     },
     "severity": "error",
-    "severity_note": "error; warn when the test logs values it never checks",
+    "severity_note": "error, also when the test logs values it never checks; warn on Solana",
     "slug": "no-assertion",
     "summary": "No `assert*`, `require`, `vm.expect*` or `fail` runs in the test, its helpers or its callbacks.",
     "title": "The test asserts nothing",
