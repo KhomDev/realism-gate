@@ -180,6 +180,12 @@ fn signature(e: &Expr, resolve: Resolve<'_, '_>, depth: usize) -> Option<Named> 
             Some((name.to_string(), known))
         }
         ExprKind::Ident(n) => signature(resolve(n)?, resolve, depth + 1),
+        // `bytes("prank(address)")`, as `keccak256` takes it.
+        ExprKind::Call { callee, args, .. }
+            if args.len() == 1 && matches!(callee.kind, ExprKind::Type(_)) =>
+        {
+            signature(&args[0], resolve, depth + 1)
+        }
         _ => None,
     }
 }
@@ -201,7 +207,6 @@ fn selector(e: &Expr, resolve: Resolve<'_, '_>, depth: usize) -> Option<Named> {
         ExprKind::Call { callee, args, .. } if args.len() == 1 => match &callee.kind {
             ExprKind::Type(_) => selector(&args[0], resolve, depth + 1),
             ExprKind::Ident(n) if n == "keccak256" => signature(&args[0], resolve, depth + 1),
-            ExprKind::Ident(n) if n == "bytes" => signature(&args[0], resolve, depth + 1),
             _ => None,
         },
         _ => None,
@@ -219,4 +224,225 @@ fn function_name(e: &Expr, resolve: Resolve<'_, '_>) -> Option<Named> {
         Some("Vm" | "VmSafe" | "Hevm" | "CheatCodes")
     );
     Some((name.clone(), interface || is_cheat_address(owner, resolve)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::ir::StmtKind;
+
+    /// The expression, parsed, for the length of the test run.
+    fn expr(text: &str) -> &'static Expr {
+        let src = format!("contract T {{ function f() public {{ return {text}; }} }}");
+        let unit = Box::leak(Box::new(rg_frontend_sol::parse_source("T.sol", &src)));
+        let body = unit.contracts[0].functions[0].body.as_ref().unwrap();
+        match &body[0].kind {
+            StmtKind::Return(Some(e)) => e,
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+
+    /// `a0` is `core`, `a1` is `a0`, and so on.
+    fn chain(core: &str) -> impl Fn(&str) -> Option<&'static Expr> {
+        let core = expr(core);
+        move |n| match n.strip_prefix('a')?.parse::<usize>().ok()? {
+            0 => Some(core),
+            k => Some(expr(&format!("a{}", k - 1))),
+        }
+    }
+
+    fn nested(times: usize, open: &str, core: &str) -> &'static Expr {
+        expr(&format!(
+            "{}{core}{}",
+            open.repeat(times),
+            ")".repeat(times)
+        ))
+    }
+
+    fn no_alias(_: &str) -> Option<&'static Expr> {
+        None
+    }
+
+    fn is_cheat(text: &str) -> bool {
+        is_cheat_address(expr(text), &no_alias)
+    }
+
+    /// The payload as (method, number of arguments, known to be a cheatcode).
+    fn read(text: &str) -> Option<(String, usize, bool)> {
+        payload(expr(text), &no_alias, 0).map(|p| (p.method, p.args.len(), p.is_cheatcode))
+    }
+
+    fn name(text: &str) -> Option<(String, bool)> {
+        selector(expr(text), &no_alias, 0)
+    }
+
+    fn prank() -> Option<(String, bool)> {
+        Some(("prank".to_string(), true))
+    }
+
+    #[test]
+    fn the_cheatcode_address_in_every_form() {
+        for yes in [
+            "vm",
+            "address(vm)",
+            "payable(address(vm))",
+            "(vm)",
+            "Vm(address(vm))",
+            "VM_ADDRESS",
+            "StdConstants.VM_ADDRESS",
+            "0x7109709ECfa91a80626fF3989D68f67F5b1DD12D",
+            "address(uint160(uint256(keccak256(\"hevm cheat code\"))))",
+            "address(uint160(uint256(keccak256(bytes(\"hevm cheat code\")))))",
+        ] {
+            assert!(is_cheat(yes), "{yes}");
+        }
+        for no in [
+            "vault",
+            "address(vault)",
+            "config.target",
+            "0x00000000000000000000000000000000000000A1",
+            "keccak256(\"other\")",
+            "sha256(vm)",
+            "pick(vm)",
+            "Vm()",
+            "Pair(vm, vault)",
+            "(vm, vault)",
+        ] {
+            assert!(!is_cheat(no), "{no}");
+        }
+    }
+
+    #[test]
+    fn a_payload_gives_the_function_and_its_arguments() {
+        let some = |m: &str, n: usize, known: bool| Some((m.to_string(), n, known));
+        for (text, want) in [
+            (
+                "abi.encodeWithSignature(\"store(address, bytes32, bytes32)\", a, b, c)",
+                some("store", 3, true),
+            ),
+            (
+                "abi.encodeWithSignature(\"store(uint256)\", a)",
+                some("store", 1, false),
+            ),
+            ("abi.encodeWithSignature(\"\", a)", None),
+            (
+                "abi.encodeWithSelector(vm.store.selector, a, b, c)",
+                some("store", 3, true),
+            ),
+            (
+                "abi.encodeWithSelector(vault.store.selector, a)",
+                some("store", 1, false),
+            ),
+            (
+                "abi.encodeCall(vm.store, (a, b, c))",
+                some("store", 3, true),
+            ),
+            ("abi.encodeCall(vm.prank, (a))", some("prank", 1, true)),
+            ("abi.encodeCall(vm.prank, a)", some("prank", 1, true)),
+            (
+                "abi.encodeCall(vm.stopPrank, ())",
+                some("stopPrank", 0, true),
+            ),
+            (
+                "abi.encodePacked(vm.store.selector, abi.encode(a, b, c))",
+                some("store", 3, true),
+            ),
+            (
+                "bytes.concat(vm.prank.selector, abi.encode(a))",
+                some("prank", 1, true),
+            ),
+            (
+                "abi.encodePacked(vm.stopPrank.selector)",
+                some("stopPrank", 0, true),
+            ),
+            ("abi.encodePacked(vm.prank.selector, pack(a))", None),
+            ("abi.encodePacked(vm.prank.selector, abi.decode(a))", None),
+            ("abi.encodePacked(vm.prank.selector, a)", None),
+            (
+                "bytes(abi.encodeWithSignature(\"prank(address)\", a))",
+                some("prank", 1, true),
+            ),
+            ("(abi.encodeCall(vm.prank, (a)))", some("prank", 1, true)),
+            ("(abi.encodeCall(vm.prank, (a)), b)", None),
+            ("other(abi.encodeCall(vm.prank, (a)))", None),
+        ] {
+            assert_eq!(read(text), want, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_selector_in_every_form() {
+        for text in [
+            "vm.prank.selector",
+            "Vm.prank.selector",
+            "VmSafe.prank.selector",
+            "0xca669fa7",
+            "0xCA669FA7",
+            "bytes4(0xca669fa7)",
+            "bytes4(keccak256(\"prank(address)\"))",
+            "bytes4(keccak256(bytes(\"prank(address)\")))",
+        ] {
+            assert_eq!(name(text), prank(), "{text}");
+        }
+        assert_eq!(
+            name("vault.prank.selector"),
+            Some(("prank".to_string(), false))
+        );
+        for text in [
+            "vm.prank.address",
+            "0x00000000",
+            "bytes4(vm.prank.selector, a)",
+            "bytes4(sha256(\"prank(address)\"))",
+            "pick(vm.prank.selector)",
+        ] {
+            assert_eq!(name(text), None, "{text}");
+        }
+    }
+
+    /// Six steps are followed and the seventh is not, on every path.
+    #[test]
+    fn aliases_and_casts_are_followed_to_a_fixed_depth() {
+        let vm = chain("vm");
+        assert!(is_cheat_address(expr("a5"), &vm));
+        assert!(!is_cheat_address(expr("a6"), &vm));
+        for open in ["(", "address("] {
+            assert!(is_cheat_address(nested(6, open, "vm"), &no_alias), "{open}");
+            assert!(
+                !is_cheat_address(nested(7, open, "vm"), &no_alias),
+                "{open}"
+            );
+        }
+
+        let call = "abi.encodeCall(vm.prank, (x))";
+        let data = chain(call);
+        assert!(payload(expr("a5"), &data, 0).is_some());
+        assert!(payload(expr("a6"), &data, 0).is_none());
+        for open in ["(", "bytes("] {
+            assert!(
+                payload(nested(6, open, call), &no_alias, 0).is_some(),
+                "{open}"
+            );
+            assert!(
+                payload(nested(7, open, call), &no_alias, 0).is_none(),
+                "{open}"
+            );
+        }
+
+        let sig = chain("\"prank(address)\"");
+        assert_eq!(signature(expr("a5"), &sig, 0), prank());
+        assert_eq!(signature(expr("a6"), &sig, 0), None);
+        let text = "\"prank(address)\"";
+        assert_eq!(signature(nested(6, "bytes(", text), &no_alias, 0), prank());
+        assert_eq!(signature(nested(7, "bytes(", text), &no_alias, 0), None);
+
+        let sel = chain("vm.prank.selector");
+        assert_eq!(selector(expr("a5"), &sel, 0), prank());
+        assert_eq!(selector(expr("a6"), &sel, 0), None);
+        let text = "vm.prank.selector";
+        assert_eq!(selector(nested(6, "bytes4(", text), &no_alias, 0), prank());
+        assert_eq!(selector(nested(7, "bytes4(", text), &no_alias, 0), None);
+        let hash = expr("keccak256(\"prank(address)\")");
+        assert_eq!(selector(hash, &no_alias, 5), prank());
+        assert_eq!(selector(hash, &no_alias, 6), None);
+    }
 }

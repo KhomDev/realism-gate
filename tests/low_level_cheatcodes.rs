@@ -46,6 +46,7 @@ const PRANK: &[&str] = &[
     r#"address(vm).call(abi.encodeWithSelector(vm.prank.selector, owner));"#,
     r#"address(vm).call(abi.encodeWithSelector(Vm.prank.selector, owner));"#,
     r#"address(vm).call(abi.encodeWithSelector(bytes4(keccak256("prank(address)")), owner));"#,
+    r#"address(vm).call(abi.encodeWithSelector(bytes4(keccak256(bytes("prank(address)"))), owner));"#,
     r#"address(vm).call(abi.encodeWithSelector(0xca669fa7, owner));"#,
     r#"address(vm).call(abi.encodeCall(vm.prank, (owner)));"#,
     r#"address(vm).call(abi.encodePacked(vm.prank.selector, abi.encode(owner)));"#,
