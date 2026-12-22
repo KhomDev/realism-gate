@@ -167,6 +167,76 @@ impl<'p> Trace<'p> {
     }
 }
 
+/// Who sends a call.
+#[derive(Debug, Clone, Copy)]
+pub enum Sender<'p> {
+    /// The test contract itself.
+    This,
+    /// The address the most recent prank, hoax or broadcast switched to.
+    Switched(&'p Expr),
+}
+
+/// Replays the trace's sender switches. A one-shot prank applies to the next
+/// external call or deployment; a persistent one lasts until it is stopped or
+/// replaced. Each phase starts as the test contract, which is how Foundry runs
+/// `setUp()`, the test, and a callback the protocol triggers.
+pub fn replay_senders<'p>(trace: &Trace<'p>) -> (Vec<Option<Sender<'p>>>, Vec<(usize, &'p Expr)>) {
+    let mut senders = vec![None; trace.ops.len()];
+    let mut switches = Vec::new();
+    let mut once: Option<&'p Expr> = None;
+    let mut persistent: Option<&'p Expr> = None;
+    let mut phase = Phase::Setup;
+    for (i, op) in trace.ops.iter().enumerate() {
+        if op.phase != phase {
+            phase = op.phase;
+            once = None;
+            persistent = None;
+        }
+        let Some(call) = op.call() else { continue };
+        let first = call.args.first();
+        match (&call.class, call.method.as_str()) {
+            (CallClass::Cheat, "prank") | (CallClass::StdCheat, "hoax") => {
+                if let Some(a) = first {
+                    once = Some(a);
+                    switches.push((i, a));
+                }
+            }
+            (CallClass::Cheat, "startPrank")
+            | (CallClass::Cheat, "changePrank")
+            | (CallClass::StdCheat, "changePrank")
+            | (CallClass::StdCheat, "startHoax") => {
+                if let Some(a) = first {
+                    persistent = Some(a);
+                    switches.push((i, a));
+                }
+            }
+            (CallClass::Cheat, "broadcast") => {
+                once = first;
+                if let Some(a) = first {
+                    switches.push((i, a));
+                }
+            }
+            (CallClass::Cheat, "startBroadcast") => {
+                persistent = first;
+                if let Some(a) = first {
+                    switches.push((i, a));
+                }
+            }
+            (CallClass::Cheat, "stopPrank") | (CallClass::Cheat, "stopBroadcast") => {
+                persistent = None;
+            }
+            (CallClass::External, _) | (CallClass::Deploy(_), _) => {
+                senders[i] = Some(match once.take().or(persistent) {
+                    Some(e) => Sender::Switched(e),
+                    None => Sender::This,
+                });
+            }
+            _ => {}
+        }
+    }
+    (senders, switches)
+}
+
 const MAX_INLINE_DEPTH: usize = 8;
 
 /// The part of a test's trace that does not depend on the test: state

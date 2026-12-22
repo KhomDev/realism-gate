@@ -6,7 +6,7 @@
   "tests": 886,
   "files_with_parse_errors": 1,
   "tests_with_any_finding": 638,
-  "tests_with_a_finding_other_than_RG08": 33,
+  "tests_with_a_finding_other_than_RG08": 37,
   "rules": {
     "RG01": {
       "findings": {
@@ -25,6 +25,16 @@
         "warn": 15
       },
       "tests": 13
+    },
+    "RG03": {
+      "findings": {
+        "note": 5
+      },
+      "raised": {
+        "note": 4,
+        "warn": 1
+      },
+      "tests": 5
     },
     "RG04": {
       "findings": {

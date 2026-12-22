@@ -13,7 +13,7 @@ The test map is in [`testing.md`](testing.md).
 ## Benchmark (DeFiHackLabs, in-sample)
 ```bash
 bash scripts/bench-corpus.sh          # print the summary
-bash scripts/bench-corpus.sh --check  # compare with bench/defihacklabs.json (658 findings, raised vs shipped)
+bash scripts/bench-corpus.sh --check  # compare with bench/defihacklabs.json (663 findings, raised vs shipped)
 ```
 
 ## Corpora (DEV only until the held-out rounds)
