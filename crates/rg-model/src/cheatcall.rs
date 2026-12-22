@@ -399,6 +399,20 @@ mod tests {
         }
     }
 
+    #[test]
+    fn only_a_cast_of_one_value_passes_a_signature_through() {
+        let read = |text: &str| signature(expr(text), &no_alias, 0);
+        assert_eq!(read("bytes(\"prank(address)\")"), prank());
+        for text in [
+            "pick(\"prank(address)\")",
+            "bytes(\"prank(address)\", x)",
+            "bytes()",
+            "pick()",
+        ] {
+            assert_eq!(read(text), None, "{text}");
+        }
+    }
+
     /// Six steps are followed and the seventh is not, on every path.
     #[test]
     fn aliases_and_casts_are_followed_to_a_fixed_depth() {
