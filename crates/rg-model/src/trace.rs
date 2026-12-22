@@ -8,8 +8,10 @@
 //! `setUp` (flash-loan callbacks, `receive`, `fallback`) run when a protocol
 //! calls back into the test contract; they form a third phase.
 
+use crate::cheatcall;
 use crate::ir::{Expr, ExprKind, FnKind, Function, Pos, Stmt, StmtKind};
 use crate::project::{Project, Suite, is_test_function};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Phase {
@@ -176,12 +178,14 @@ pub struct SuiteBase<'p> {
     setup: Vec<Op<'p>>,
     callbacks: Vec<Op<'p>>,
     /// The most-derived definition of each function with a body, by name.
-    positions: std::collections::HashMap<String, usize>,
+    positions: HashMap<String, usize>,
+    /// The last value the setup assigns to each name.
+    values: HashMap<String, &'p Expr>,
 }
 
 impl<'p> SuiteBase<'p> {
     pub fn new(project: &'p Project, suite: &Suite<'p>) -> SuiteBase<'p> {
-        let mut positions = std::collections::HashMap::new();
+        let mut positions = HashMap::new();
         for (pos, located) in suite.linear.iter().enumerate() {
             for f in &located.contract.functions {
                 if f.body.is_some() {
@@ -194,6 +198,7 @@ impl<'p> SuiteBase<'p> {
             suite,
             ops: Vec::new(),
             stack: Vec::new(),
+            values: HashMap::new(),
         };
 
         // Most base first: initializers and constructors run base to derived.
@@ -202,6 +207,7 @@ impl<'p> SuiteBase<'p> {
                 if let Some(init) = &var.init {
                     b.visit(init, Phase::Setup, located.unit, "<state>");
                 }
+                b.bind(&var.name, var.init.as_ref());
                 b.ops.push(Op {
                     kind: OpKind::Assign {
                         target: var.name.clone(),
@@ -227,6 +233,7 @@ impl<'p> SuiteBase<'p> {
             b.walk_function(pos, set_up, Phase::Setup);
         }
         let setup = std::mem::take(&mut b.ops);
+        let values = b.values.clone();
 
         let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
         for (pos, located) in suite.linear.iter().enumerate() {
@@ -247,6 +254,7 @@ impl<'p> SuiteBase<'p> {
             setup,
             callbacks: b.ops,
             positions,
+            values,
         }
     }
 
@@ -261,6 +269,9 @@ struct Builder<'p, 's> {
     ops: Vec<Op<'p>>,
     /// (linearization index, function name) of each function being walked.
     stack: Vec<(usize, String)>,
+    /// The last value assigned to each name, for following an alias of `vm`
+    /// and a payload built before the call.
+    values: HashMap<String, &'p Expr>,
 }
 
 pub fn build<'p>(project: &'p Project, suite: &Suite<'p>, test: &'p Function) -> Trace<'p> {
@@ -285,6 +296,7 @@ pub fn build_with<'p>(
         suite,
         ops: base.setup.clone(),
         stack: Vec::new(),
+        values: base.values.clone(),
     };
     if found.is_some() {
         b.walk_function(test_pos, test, Phase::Test);
@@ -298,6 +310,28 @@ pub fn build_with<'p>(
 }
 
 impl<'p> Builder<'p, '_> {
+    fn bind(&mut self, name: &str, value: Option<&'p Expr>) {
+        match value {
+            Some(v) => self.values.insert(name.to_string(), v),
+            None => self.values.remove(name),
+        };
+    }
+
+    /// The cheatcode an external call runs, when it goes to the cheatcode
+    /// address through an alias or a low-level call.
+    fn cheatcode(&self, callee: &'p Expr, args: &'p [Expr]) -> Option<(String, &'p [Expr])> {
+        let resolve = |n: &str| self.values.get(n).copied();
+        if let Some(found) = cheatcall::low_level(callee, args, &resolve) {
+            return Some(found);
+        }
+        match &callee.kind {
+            ExprKind::Member(base, method) if cheatcall::is_cheat_address(base, &resolve) => {
+                Some((method.clone(), args))
+            }
+            _ => None,
+        }
+    }
+
     fn walk_function(&mut self, pos: usize, f: &'p Function, phase: Phase) {
         if self.stack.len() >= MAX_INLINE_DEPTH
             || self.stack.iter().any(|(p, n)| *p == pos && *n == f.name)
@@ -352,6 +386,7 @@ impl<'p> Builder<'p, '_> {
                     if name.is_empty() {
                         continue;
                     }
+                    self.bind(name, init.as_ref());
                     self.ops.push(Op {
                         kind: OpKind::Assign {
                             target: name.clone(),
@@ -398,7 +433,19 @@ impl<'p> Builder<'p, '_> {
                 for a in args {
                     self.visit(a, phase, unit, function);
                 }
-                let (class, receiver, method, inline) = self.classify(callee);
+                let (mut class, receiver, mut method, inline) = self.classify(callee);
+                let mut args = args.as_slice();
+                if class == CallClass::External
+                    && let Some((name, given)) = self.cheatcode(callee, args)
+                {
+                    class = if is_assert_name(&name) {
+                        CallClass::Assert
+                    } else {
+                        CallClass::Cheat
+                    };
+                    method = name;
+                    args = given;
+                }
                 self.ops.push(Op {
                     kind: OpKind::Call(Call {
                         expr: e,
@@ -421,6 +468,7 @@ impl<'p> Builder<'p, '_> {
                 for child in lhs.children() {
                     self.visit(child, phase, unit, function);
                 }
+                self.bind(&crate::identity::key(lhs), Some(rhs));
                 self.ops.push(Op {
                     kind: OpKind::Assign {
                         target: crate::identity::key(lhs),

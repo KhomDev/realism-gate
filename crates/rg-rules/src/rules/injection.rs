@@ -1,6 +1,7 @@
 //! RG04-RG07: state the PoC creates instead of reaching.
 
 use super::{Ctx, Raw, snippet};
+use crate::cheatcall::UNREADABLE;
 use crate::finding::Severity;
 use crate::identity::{Class, key};
 use crate::ir::{Expr, ExprKind};
@@ -122,6 +123,20 @@ fn stdstore_target(e: &Expr) -> Option<&Expr> {
 /// `setUp()` used to drop it to a warning, which does not fail a run.
 pub fn storage_write(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     for op in &ctx.trace.ops {
+        if let Some(c) = op.call().filter(|c| c.method == UNREADABLE) {
+            out.push(Raw {
+                rule: "RG04",
+                severity: Severity::Error,
+                unit: op.unit,
+                pos: op.pos,
+                message: format!(
+                    "A low-level call to the cheatcode address runs {} with a payload this tool cannot read. It can be any cheatcode: a storage write, a prank as the owner, a balance. Call the cheatcode by name (`vm.store(...)`) so a reader can see what the PoC sets up.",
+                    where_(op)
+                ),
+                evidence: snippet(&c.expr.text, 120),
+            });
+            continue;
+        }
         let Some((c, target, kind)) = protocol_storage_write(ctx, op) else {
             continue;
         };

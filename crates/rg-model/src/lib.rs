@@ -9,6 +9,8 @@
 //!   Solidity inheritance.
 //! - [`trace`] rebuilds the order a Foundry test runs in, with helpers
 //!   inlined.
+//! - [`cheatcall`] reads cheatcodes reached through a low-level call or an
+//!   alias of `vm`.
 //! - [`identity`] decides who each key, address and contract is.
 //! - [`solana`] holds the Solana-side environment, harness reader and trace,
 //!   and re-exports the Solana frontends and IR.
@@ -18,6 +20,7 @@
 //! The module paths are re-exported so that [`crate::ir`] and
 //! [`crate::move_lang`] resolve the way they did when this was one crate.
 
+pub mod cheatcall;
 pub mod claims;
 pub mod exploit;
 pub mod identity;

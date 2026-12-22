@@ -1,6 +1,7 @@
 //! RG01-RG03: who the exploit runs as.
 
 use super::{Ctx, Raw, Sender, snippet};
+use crate::cheatcall;
 use crate::finding::Severity;
 use crate::identity::{
     Class, compact, is_attacker_name, is_helper_name, is_mock_name, is_privileged_getter, key,
@@ -375,7 +376,20 @@ fn scan_helper_expr<'p>(
 }
 
 /// The address a sender-switch call sets for the next call.
-fn sender_switch_target<'p>(callee: &Expr, args: &'p [Expr]) -> Option<&'p Expr> {
+fn sender_switch_target<'p>(callee: &'p Expr, args: &'p [Expr]) -> Option<&'p Expr> {
+    let switches = |m: &str| {
+        matches!(
+            m,
+            "prank" | "startPrank" | "hoax" | "startHoax" | "changePrank"
+        )
+    };
+    if let Some((method, given)) = cheatcall::low_level(callee, args, &|_| None) {
+        return if switches(&method) {
+            given.first()
+        } else {
+            None
+        };
+    }
     let is_switch = match &callee.kind {
         ExprKind::Member(base, method) => {
             base.as_ident()

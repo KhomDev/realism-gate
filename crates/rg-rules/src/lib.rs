@@ -16,4 +16,4 @@ pub mod rules;
 pub mod solana;
 
 pub use rg_ir::{finding, ir};
-pub use rg_model::{identity, project, trace};
+pub use rg_model::{cheatcall, identity, project, trace};
