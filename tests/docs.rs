@@ -189,6 +189,46 @@ fn readme_examples_are_current() {
     readme_block_is_current("example", "examples/vault-drain");
     readme_block_is_current("example-rust", "examples/solana-vault-drain");
     readme_block_is_current("example-anchor", "examples/anchor-vault-drain");
+    first_example_is_current();
+}
+
+/// The short example at the top of the README: the exploit body from
+/// `examples/stolen-owner`, and what a plain `check` prints for it. It must
+/// fail the default gate, with no `--fail-on`, because the README says so.
+fn first_example_is_current() {
+    let dir = root().join("examples/stolen-owner");
+    let test = norm(&std::fs::read_to_string(dir.join("test/StolenOwner.t.sol")).unwrap());
+    let start = test
+        .find("    function test_attackerDrainsVault")
+        .expect("the exploit function");
+    let body: String = test[start..]
+        .trim_end()
+        .trim_end_matches('}')
+        .trim_end()
+        .lines()
+        .map(|l| format!("{}\n", l.strip_prefix("    ").unwrap_or(l)))
+        .collect();
+    let name = "first-example-test";
+    replace_block(
+        name,
+        &format!("<!-- BEGIN:{name} -->\n\n```solidity\n{body}```\n\n<!-- END:{name} -->"),
+    );
+
+    let out = Command::new(env!("CARGO_BIN_EXE_realism-gate"))
+        .args(["check", "--color", "never", "--no-declaration"])
+        .current_dir(&dir)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1), "the first example must fail");
+    let text = String::from_utf8(out.stdout).unwrap();
+    // The findings and the verdict; the fixed footer is in the examples below.
+    let end = text.find("realism-gate reads the test").expect("footer");
+    let shown = text[..end].trim_end();
+    let name = "first-example";
+    replace_block(
+        name,
+        &format!("<!-- BEGIN:{name} -->\n\n```text\n{shown}\n```\n\n<!-- END:{name} -->"),
+    );
 }
 
 fn copy_dir(from: &Path, to: &Path) {
