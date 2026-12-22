@@ -653,20 +653,24 @@ fn an_alias_of_an_exempt_address_stays_exempt() {
     }
 }
 
-/// A constant that holds a fork address is a target under any name.
+/// A constant that holds a fork address is a target under any name, also when
+/// another constant copies it first.
 #[test]
 fn an_alias_of_a_fork_constant_is_caught() {
-    let body = DEAL_FAKE
-        .replace(
-            "Vault v;",
-            "Vault v; address constant POOL = 0x6B175474E89094C44Da98b954EedeAC495271d0F;",
-        )
-        .replace(
-            "vm.deal(address(v), 100 ether);",
-            "address target = POOL; vm.deal(target, 1 ether);",
-        );
-    let found = single(VAULT, &body);
-    assert!(rules(&found).contains(&"RG06"), "{found:?}");
+    let pool = "address constant POOL = 0x6B175474E89094C44Da98b954EedeAC495271d0F;";
+    for (constants, from) in [
+        (pool.to_string(), "POOL"),
+        (format!("{pool} address constant MAIN = POOL;"), "MAIN"),
+    ] {
+        let body = DEAL_FAKE
+            .replace("Vault v;", &format!("Vault v; {constants}"))
+            .replace(
+                "vm.deal(address(v), 100 ether);",
+                &format!("address target = {from}; vm.deal(target, 1 ether);"),
+            );
+        let found = single(VAULT, &body);
+        assert!(rules(&found).contains(&"RG06"), "{from}: {found:?}");
+    }
 }
 
 /// Two names assigned from each other end the search instead of looping.
