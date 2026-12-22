@@ -86,4 +86,12 @@ does not add a row. Rules with 30 or fewer flags are labelled in full.
 
 | Rule | flags 0.6.0 | flags 0.5.0 | labelled precision |
 |---|---:|---:|---|
+| RG03 | 5 | - | 0/5 = 0% [0-43] |
 | RG04 | 11 | 7 | 11/11 = 100% [74-100] |
+
+### fresh
+
+| Rule | flags 0.6.0 | flags 0.5.0 | labelled precision |
+|---|---:|---:|---|
+| RG03 | 34 | - | - |
+| RG06 | 3 | - | 2/2 = 100% [34-100], 1 unclear |

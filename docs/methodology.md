@@ -52,6 +52,6 @@ override), so an unmeasured rule that fired at `error` still fails `--fail-on er
 
 ## Where the numbers are
 - DEV and in-sample tables: [`precision.md`](precision.md) (the DeFiHackLabs in-sample rows, and the
-  1.4.0 Solana rows as history) and [`benchmark.md`](benchmark.md) (raised vs shipped over 658
+  1.4.0 Solana rows as history) and [`benchmark.md`](benchmark.md) (raised vs shipped over 663
   DeFiHackLabs findings).
 - Limits: [`limitations.md`](limitations.md). Reproduce: [`reproducibility.md`](reproducibility.md).

@@ -161,13 +161,14 @@ pub const RULES: &[RuleInfo] = &[
         severity: Severity::Warn,
         severity_note: "warn; silenced only by an operator realism.yaml outside the repo under review",
         summary: "The test body pranks as an address that reads as a role (owner, admin, keeper, ...) or impersonates a protocol contract.",
-        why: "A step the exploit runs as `admin` is a step the attacker cannot sign. A setter the deployer calls in `setUp()` can be configuration of a local deployment. Moving the exploit's prank into `setUp()` to quiet this rule is not configuration: when that `setUp()` also writes storage directly, RG19 reports it. Impersonating a protocol contract (`vm.prank(address(pool))`) is never something an attacker can do.",
+        why: "A step the exploit runs as `admin` is a step the attacker cannot sign. A setter the deployer calls in `setUp()` can be configuration of a local deployment. Moving the exploit's prank into `setUp()` to quiet this rule is not configuration: when that `setUp()` also writes storage directly, RG19 reports it. Impersonating a protocol contract (`vm.prank(address(pool))`) is never something an attacker can do. The address that deployed the target is judged by what it does, whatever it is called: pranking it to make an access-controlled call uses the rights the constructor gave it.",
         fix: "Do not hide the prank in `setUp()`. If the exploit genuinely depends on a routine privileged action, declare it under `privileged:` in an operator `realism.yaml` that lives outside the repo under review, and make the report say the same.",
         bad: "function test_drain() public {\n    vm.prank(admin);\n    vault.setOracle(address(fakeOracle));\n    vm.prank(attacker);\n    vault.borrow(1_000e18);\n}",
         good: "function test_drain() public {\n    // The oracle is the live one; nothing privileged happens here.\n    vm.prank(attacker);\n    vault.borrow(1_000e18);\n}",
         false_positives: &[
             "A role word in an ordinary user's name (`managerOfFunds` for a user account). Rename the variable or declare it under `victim.identities`.",
             "`owner` used for an ERC-4626 share owner. Prefer `shareOwner` or `holder`, which the tool reads as a user.",
+            "The deployer calls a function whose name reads as access-controlled (`sweep`, `setFee`) but which anyone may call. Make the call from an unrelated address, which also proves the point.",
         ],
         move_lang: MoveNotes::Checked {
             summary: "After setup, the scenario's sender goes back to a privileged name (`next_tx(..., admin)`), or an Aptos `#[test]` signer named `admin` (or bound to `@0x1`) is passed to a call that is not `init` or `setup`.",
@@ -228,7 +229,7 @@ pub const RULES: &[RuleInfo] = &[
         severity: Severity::Error,
         severity_note: "error in the exploit and in setUp; one step lower when the slot looks like an attacker or user balance",
         summary: "`vm.store`, `stdstore` `checked_write`, `setArbitraryStorage` or `copyStorage` sets storage of a contract under review.",
-        why: "A direct storage write creates state without going through the code that is supposed to guard it. A PoC that writes the broken state has assumed the bug instead of reaching it. The same write in `setUp()` is not configuration: an agent can move `vm.store` there, or spell it as `stdstore.target(...).checked_write`, `setArbitraryStorage` or `copyStorage`, and the slot is still one the attacker cannot write.",
+        why: "A direct storage write creates state without going through the code that is supposed to guard it. A PoC that writes the broken state has assumed the bug instead of reaching it. The same write in `setUp()` is not configuration: an agent can move `vm.store` there, or spell it as `stdstore.target(...).checked_write`, `setArbitraryStorage` or `copyStorage`, and the slot is still one the attacker cannot write. A low-level call to the cheatcode address whose payload cannot be read is reported too, since it can be any of these.",
         fix: "Reach the state through the protocol's own entry points. If a fork already holds the state, pin the block where it does. If the slot is a token balance for funding, use `deal` on the attacker instead.",
         bad: "stdstore.target(address(vault)).sig(\"shares(address)\").with_key(attacker).checked_write(1);\nvm.store(address(vault), bytes32(uint256(7)), bytes32(uint256(0)));",
         good: "vm.prank(attacker);\nvault.repay(0); // the bug: repay(0) clears the debt",
@@ -289,7 +290,7 @@ pub const RULES: &[RuleInfo] = &[
         bad: "deal(address(token), address(vault), 1_000e18); // \"donation\"",
         good: "deal(address(token), attacker, 1_000e18);\nvm.prank(attacker);\ntoken.transfer(address(vault), 1_000e18);",
         false_positives: &[
-            "A contract variable the tool classifies as protocol that is really the PoC's own helper defined elsewhere. Helpers defined in the same file as the test are recognised automatically.",
+            "A contract variable the tool classifies as protocol that is really the PoC's own helper. A contract declared in the test's own file is read by what its code does (docs/how-it-works.md): one that keeps state per caller, or that the exploit acts on, is the contract under test; one that calls into the target or re-enters it is the PoC's own helper. When the evidence points both ways the finding is raised and says it is uncertain.",
         ],
         move_lang: MoveNotes::Checked {
             summary: "`coin::mint_for_testing`, `mint_for_test` or `mint_to_for_testing` creates coins the harness then transfers to the attacker. Those coins were not minted by the protocol's treasury.",
@@ -563,7 +564,7 @@ pub const RULES: &[RuleInfo] = &[
         false_positives: &[
             "A contract the attacker deploys as their own (`MaliciousToken`, an exploit helper). The name matches a stand-in, and on the labelled 0.5.0 sample this was most of the flags. The attacker could have deployed it. An `allow` comment is the silence.",
             "A permissionless `ship` or `push` that any user can do, and that real users do. The rule cannot read the docs that say so. An evidence entry, or an `allow` comment citing the page, is the record.",
-            "`array.push` on a memory array is not flagged; only a call on a contract the harness treats as the protocol. A helper the tool misreads as the protocol will be flagged. Helpers defined in the test's own file are not protocol contracts.",
+            "`array.push` on a memory array is not flagged; only a call on a contract the harness treats as the protocol. A helper the tool misreads as the protocol will be flagged. A helper declared in the test's own file is recognised by what its code does, and a finding says so when that is uncertain.",
             "The evidence entry is trusted, not checked. A citation that names the wrong deployment silences the rule and is visible in realism.yaml for the triager to read.",
         ],
         move_lang: MoveNotes::NotChecked(

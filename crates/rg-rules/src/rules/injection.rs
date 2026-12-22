@@ -1,6 +1,7 @@
 //! RG04-RG07: state the PoC creates instead of reaching.
 
 use super::{Ctx, Raw, snippet};
+use crate::cheatcall::UNREADABLE;
 use crate::finding::Severity;
 use crate::identity::{Class, key};
 use crate::ir::{Expr, ExprKind};
@@ -31,8 +32,9 @@ fn where_(op: &Op<'_>) -> &'static str {
 }
 
 /// Targets a cheat may rewrite without making the PoC unrealistic: the
-/// attacker's own addresses, the test contract, test doubles, and helpers
-/// written next to the test.
+/// attacker's own addresses, the test contract, test doubles, and the PoC's
+/// own exploit helpers. A contract written next to the test is a helper only
+/// when its code acts like one (`rg_model::same_file`).
 fn is_own(class: &Class) -> bool {
     matches!(
         class,
@@ -122,6 +124,20 @@ fn stdstore_target(e: &Expr) -> Option<&Expr> {
 /// `setUp()` used to drop it to a warning, which does not fail a run.
 pub fn storage_write(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     for op in &ctx.trace.ops {
+        if let Some(c) = op.call().filter(|c| c.method == UNREADABLE) {
+            out.push(Raw {
+                rule: "RG04",
+                severity: Severity::Error,
+                unit: op.unit,
+                pos: op.pos,
+                message: format!(
+                    "A low-level call to the cheatcode address runs {} with a payload this tool cannot read. It can be any cheatcode: a storage write, a prank as the owner, a balance. Call the cheatcode by name (`vm.store(...)`) so a reader can see what the PoC sets up.",
+                    where_(op)
+                ),
+                evidence: snippet(&c.expr.text, 120),
+            });
+            continue;
+        }
         let Some((c, target, kind)) = protocol_storage_write(ctx, op) else {
             continue;
         };
@@ -147,8 +163,9 @@ pub fn storage_write(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
             unit: op.unit,
             pos: op.pos,
             message: format!(
-                "{spelled} writes storage of `{who}` {}, bypassing every check its code would make.{detail}",
-                where_(op)
+                "{spelled} writes storage of `{who}` {}, bypassing every check its code would make.{detail}{}",
+                where_(op),
+                target.map(|t| ctx.env.same_file_note(t)).unwrap_or_default()
             ),
             evidence: snippet(&c.expr.text, 120),
         });
@@ -204,9 +221,10 @@ pub fn code_replacement(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
             unit: op.unit,
             pos: op.pos,
             message: format!(
-                "`{}` gets replacement bytecode {}. From here on the PoC runs against code the deployed system does not have.",
+                "`{}` gets replacement bytecode {}. From here on the PoC runs against code the deployed system does not have.{}",
                 key(target),
-                where_(op)
+                where_(op),
+                ctx.env.same_file_note(target)
             ),
             evidence: snippet(&c.expr.text, 120),
         });
@@ -237,9 +255,10 @@ pub fn balance_injection(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
             unit: op.unit,
             pos: op.pos,
             message: format!(
-                "deal() sets the {asset} balance of `{}` ({ty}) {}. It transfers nothing and overwrites the balance the contract had, so its internal accounting never sees it. Fund the attacker and transfer instead.",
+                "deal() sets the {asset} balance of `{}` ({ty}) {}. It transfers nothing and overwrites the balance the contract had, so its internal accounting never sees it. Fund the attacker and transfer instead.{}",
                 key(recipient),
-                where_(op)
+                where_(op),
+                ctx.env.same_file_note(recipient)
             ),
             evidence: snippet(&c.expr.text, 120),
         });
@@ -267,10 +286,11 @@ pub fn mocked_call(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
             unit: op.unit,
             pos: op.pos,
             message: format!(
-                "vm.{} makes `{}` answer with a value its code would not produce ({}). If the impact flows through that value, the PoC assumes the dependency misbehaves; it does not show the attacker can make it.",
+                "vm.{} makes `{}` answer with a value its code would not produce ({}). If the impact flows through that value, the PoC assumes the dependency misbehaves; it does not show the attacker can make it.{}",
                 c.method,
                 key(target),
-                where_(op)
+                where_(op),
+                ctx.env.same_file_note(target)
             ),
             evidence: snippet(&c.expr.text, 120),
         });
