@@ -8,6 +8,25 @@ may change in any minor release.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A contract under test declared in the test's own file is no longer exempt.**
+  Every contract written next to the test was read as the PoC's own helper, so
+  `vm.deal` into it, `vm.store` over its owner slot and calls made as its
+  deployer raised nothing, and the run exited 0. The same PoC with the contract
+  imported from `src/` was caught. The tool now reads what the contract's code
+  does to tell the contract under test from an attack contract, a mock or a
+  receiver, and a finding says so when that is uncertain
+  (`docs/how-it-works.md`). **This is a rule-behaviour change**: RG03, RG04,
+  RG05, RG06, RG07, RG17 and RG19 can now fire on single-file PoCs, and a run
+  that passed can fail.
+
+### Library API
+
+- `rg_model::same_file` is new, and `rg_model::identity::Env` gains a public
+  `same_file` field. `Sender`, `replay_senders` and `is_read_method` moved from
+  `rg-rules` to `rg-model`; the old paths still work.
+
 ## [1.6.0] - 2026-12-09
 
 Minor release, milestone "C1 v2 setup gate and --fail-on gate". Two changes

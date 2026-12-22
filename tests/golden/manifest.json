@@ -2581,8 +2581,8 @@
         "RG06"
       ],
       "exit": 0,
-      "stdout_sha256": "bf2e345ab2da6f7854a6687a10f26339e670bd49e08c36a212582c4fd937a317",
-      "stdout_bytes": 3862,
+      "stdout_sha256": "7ccd6f53ac7187468425d7b6114f0cbba60ef55aeab9e8b3abbb9bbf5bb6fd9f",
+      "stdout_bytes": 4111,
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "stderr_bytes": 0,
       "compare_stderr": true
@@ -2594,8 +2594,8 @@
         "--markdown"
       ],
       "exit": 0,
-      "stdout_sha256": "8ba4368095a7a3e1de238377d4c2b432837b43ddb566b869c84c781d6c08d11f",
-      "stdout_bytes": 5640,
+      "stdout_sha256": "bd99463f7c067fc4207e773cd06022698c87e07440d06ea1eae3fe9642423a4d",
+      "stdout_bytes": 5889,
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "stderr_bytes": 0,
       "compare_stderr": true

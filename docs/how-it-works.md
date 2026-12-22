@@ -90,13 +90,36 @@ how Foundry runs `setUp()`, the test, and a callback.
 | attacker | declared in `realism.yaml`; or a name or `makeAddr` label such as `attacker`, `exploiter`, `hacker`; or an instance of an attack contract written next to the test |
 | privileged | a role word in the name or label (`owner`, `admin`, `governance`, `keeper`, `guardian`, ...); assigned from a getter such as `vault.owner()` or `getRoleMember`; or granted a role by the harness (`grantRole`, `transferOwnership`, `setOperator`, ...) |
 | user | a user word (`alice`, `victim`, `whale`, `depositor`, ...), or made with `makeAddr`, `vm.addr` or `address(uint160(n))` |
-| mock, helper | a mock word in the name or type, or a contract defined in the test's own file |
-| protocol | deployed by the harness with `new`, or a contract-typed variable, or a hard-coded address constant that is none of the above |
+| mock | a mock word in the name or type |
+| helper | a contract declared in the test's own file whose code acts like exploit code ([below](#contracts-declared-in-the-tests-own-file)) |
+| protocol | deployed by the harness with `new` (from an imported type, or from one declared in the test's own file that is not a helper), or a contract-typed variable, or a hard-coded address constant that is none of the above |
 
 "Owner" counts as a role only on its own or with a protocol word
 (`protocolOwner`), never as `tokenOwner` or `nftOwner`. A declaration replaces
 the attacker heuristic entirely: once `attacker.identities` is set, names stop
 counting.
+
+### Contracts declared in the test's own file
+
+A PoC may declare the vulnerable contract, the attack contract, or both next to
+the test. `crates/rg-model/src/same_file.rs` tells them apart by what the code
+does:
+
+| Evidence | Read as |
+|---|---|
+| keeps state per caller (`bal[msg.sender]`) | the contract under test |
+| only callbacks can be called (`receive`, `onERC721Received`) | helper |
+| calls into the contract it is handed, or into a fork address, from `receive`, `fallback` or a flash-loan callback | helper |
+| makes a state-changing call into the contract it is handed, or into a fork address, and neither checks its caller nor is handed to another contract | helper |
+| deployed by the attacker, and neither keeps state per caller nor checks its caller | helper |
+| handed to a helper that calls into it, or called by the exploit | the contract under test |
+
+Token calls (`transfer`, `approve`, ...) and reads do not count as acting on
+another contract. When the evidence points both ways, such as a contract that
+calls into the target and also has an owner check, it is read as the contract
+under test and the finding says that this is uncertain and why. A mock or
+attacker word in the name still decides on its own; `helper` in the name does
+not outweigh state kept per caller.
 
 This is the part of the tool most likely to be wrong, and the part a
 declaration exists to correct. It cannot read the deployed contract's access

@@ -23,44 +23,7 @@ const HANDOVER_METHODS: &[&str] = &[
     "beginDefaultAdminTransfer",
 ];
 
-/// Method-name prefixes that read state without changing it. Used only to
-/// leave reads out of "calls made as the deployer".
-const READ_PREFIXES: &[&str] = &[
-    "get",
-    "balance",
-    "total",
-    "preview",
-    "convert",
-    "is",
-    "has",
-    "can",
-    "max",
-    "decimals",
-    "symbol",
-    "name",
-    "allowance",
-    "owner",
-    "price",
-    "quote",
-    "calc",
-    "compute",
-    "view",
-    "read",
-    "peek",
-    "latest",
-    "current",
-    "reserves",
-    "supply",
-    "nonces",
-    "domain",
-    "version",
-];
-
-pub fn is_read_method(method: &str) -> bool {
-    let lower = method.to_ascii_lowercase();
-    READ_PREFIXES.iter().any(|p| lower.starts_with(p))
-        || method.chars().all(|c| !c.is_ascii_lowercase())
-}
+pub use crate::identity::is_read_method;
 
 /// Methods whose names say they are gated: an owner sweep, a setter, a
 /// pause, an upgrade. A local `new Vault()` followed by `deposit` is the
@@ -212,14 +175,15 @@ pub fn privileged_step_in_exploit(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
                 Class::Protocol(t) if t == "address" => Some(format!(
                     "`{k}` is a hard-coded address that is neither the attacker nor a known user, so the exploit is impersonating someone it does not control"
                 )),
+                // Issue #17: the PoC defines a copy of the protocol and deploys
+                // it.
+                Class::Protocol(t) if env.same_file(&k).is_some() => Some(copy_reason(&k, &t)),
                 Class::Protocol(t) => Some(format!(
                     "`{k}` is a contract under review ({t}); no attacker can send a transaction from it"
                 )),
-                // Issue #17: the PoC defines a copy of the protocol and deploys
-                // it. Classed as a helper because its type is in this file.
-                Class::Helper => deployed_copy(ctx, &k).map(|t| format!(
-                    "`{k}` is a `{t}` the test deploys from a type defined in this file; that is a copy of the protocol, and no attacker can send a transaction from it"
-                )),
+                // The same, for a copy whose code reads like an exploit helper's
+                // but whose name does not.
+                Class::Helper => deployed_copy(ctx, &k).map(|t| copy_reason(&k, &t)),
                 _ => None,
             },
         };
@@ -401,6 +365,12 @@ fn called_local(callee: &Expr) -> Option<String> {
         }
         _ => None,
     }
+}
+
+fn copy_reason(k: &str, t: &str) -> String {
+    format!(
+        "`{k}` is a `{t}` the test deploys from a type defined in this file; that is a copy of the protocol, and no attacker can send a transaction from it"
+    )
 }
 
 /// A contract the test deploys (`new T()`) from a type `T` the PoC's own file
@@ -608,6 +578,8 @@ pub fn deployer_is_attacker(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
         .iter()
         .map(|t| format!("`{t}` ({})", owned[t]))
         .collect();
+    // Said once for each contract the file declares and the code leaves open.
+    let doubt: String = targets.iter().map(|t| env.same_file_doubt(t)).collect();
     let Some(i) = privileged.or(ordinary) else {
         return;
     };
@@ -620,7 +592,7 @@ pub fn deployer_is_attacker(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
         (
             Severity::Warn,
             format!(
-                "{privileged_count} access-controlled call(s) ({}) run as the test contract, which deployed {} and still holds whatever its constructor gave the deployer. The PoC proves the deployer can make that call. Attack from a separate address.",
+                "{privileged_count} access-controlled call(s) ({}) run as the test contract, which deployed {} and still holds whatever its constructor gave the deployer. The PoC proves the deployer can make that call. Attack from a separate address.{doubt}",
                 methods.join(", "),
                 names.join(", ")
             ),
@@ -629,7 +601,7 @@ pub fn deployer_is_attacker(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
         (
             Severity::Note,
             format!(
-                "{ordinary_count} call(s) in the exploit run as the test contract, which deployed {}. None of them is named like an access-controlled function, so this is the ordinary local-deployment pattern, not evidence the attacker used a privilege. It is a note. Attack from a separate address if one of those calls is in fact gated.",
+                "{ordinary_count} call(s) in the exploit run as the test contract, which deployed {}. None of them is named like an access-controlled function, so this is the ordinary local-deployment pattern, not evidence the attacker used a privilege. It is a note. Attack from a separate address if one of those calls is in fact gated.{doubt}",
                 names.join(", ")
             ),
         )
