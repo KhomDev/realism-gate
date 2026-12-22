@@ -289,7 +289,7 @@ pub const RULES: &[RuleInfo] = &[
         bad: "deal(address(token), address(vault), 1_000e18); // \"donation\"",
         good: "deal(address(token), attacker, 1_000e18);\nvm.prank(attacker);\ntoken.transfer(address(vault), 1_000e18);",
         false_positives: &[
-            "A contract variable the tool classifies as protocol that is really the PoC's own helper defined elsewhere. Helpers defined in the same file as the test are recognised automatically.",
+            "A contract variable the tool classifies as protocol that is really the PoC's own helper. A contract declared in the test's own file is read by what its code does (docs/how-it-works.md): one that keeps state per caller, or that the exploit acts on, is the contract under test; one that calls into the target or re-enters it is the PoC's own helper. When the evidence points both ways the finding is raised and says it is uncertain.",
         ],
         move_lang: MoveNotes::Checked {
             summary: "`coin::mint_for_testing`, `mint_for_test` or `mint_to_for_testing` creates coins the harness then transfers to the attacker. Those coins were not minted by the protocol's treasury.",
@@ -563,7 +563,7 @@ pub const RULES: &[RuleInfo] = &[
         false_positives: &[
             "A contract the attacker deploys as their own (`MaliciousToken`, an exploit helper). The name matches a stand-in, and on the labelled 0.5.0 sample this was most of the flags. The attacker could have deployed it. An `allow` comment is the silence.",
             "A permissionless `ship` or `push` that any user can do, and that real users do. The rule cannot read the docs that say so. An evidence entry, or an `allow` comment citing the page, is the record.",
-            "`array.push` on a memory array is not flagged; only a call on a contract the harness treats as the protocol. A helper the tool misreads as the protocol will be flagged. Helpers defined in the test's own file are not protocol contracts.",
+            "`array.push` on a memory array is not flagged; only a call on a contract the harness treats as the protocol. A helper the tool misreads as the protocol will be flagged. A helper declared in the test's own file is recognised by what its code does, and a finding says so when that is uncertain.",
             "The evidence entry is trusted, not checked. A citation that names the wrong deployment silences the rule and is visible in realism.yaml for the triager to read.",
         ],
         move_lang: MoveNotes::NotChecked(

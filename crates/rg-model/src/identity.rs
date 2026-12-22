@@ -9,6 +9,7 @@
 
 use crate::ir::{Expr, ExprKind, Lit};
 use crate::project::Project;
+use crate::same_file::{self, Evidence, SameFile};
 use crate::trace::{CallClass, OpKind, Trace};
 pub use rg_ir::words;
 use std::collections::{BTreeMap, BTreeSet};
@@ -209,6 +210,45 @@ pub fn is_privileged_getter(method: &str) -> bool {
     role_word(method).is_some()
 }
 
+/// Method-name prefixes that read state without changing it. Used only to
+/// leave reads out of "calls made as the deployer".
+const READ_PREFIXES: &[&str] = &[
+    "get",
+    "balance",
+    "total",
+    "preview",
+    "convert",
+    "is",
+    "has",
+    "can",
+    "max",
+    "decimals",
+    "symbol",
+    "name",
+    "allowance",
+    "owner",
+    "price",
+    "quote",
+    "calc",
+    "compute",
+    "view",
+    "read",
+    "peek",
+    "latest",
+    "current",
+    "reserves",
+    "supply",
+    "nonces",
+    "domain",
+    "version",
+];
+
+pub fn is_read_method(method: &str) -> bool {
+    let lower = method.to_ascii_lowercase();
+    READ_PREFIXES.iter().any(|p| lower.starts_with(p))
+        || method.chars().all(|c| !c.is_ascii_lowercase())
+}
+
 /// Whether calling `method` grants a role to an address argument.
 pub fn is_grant_method(method: &str) -> bool {
     if GRANT_EXACT.contains(&method) {
@@ -256,7 +296,9 @@ pub enum Class {
     /// An externally owned account: a user, a victim, a whale.
     Eoa,
     Mock,
-    /// A contract written next to the test: the PoC's own code.
+    /// The PoC's own exploit code: a contract written next to the test that
+    /// acts on the target. Being written there is not enough
+    /// ([`crate::same_file`]).
     Helper,
     Token,
     /// A contract under review (deployed by the harness or addressed on a fork).
@@ -288,8 +330,12 @@ pub struct Env<'p> {
     pub grants: Vec<Grant>,
     pub constants: BTreeSet<String>,
     pub params: BTreeSet<String>,
-    /// Contract types defined in the suite's own file.
+    /// Contract types defined in the suite's own file. Some are the PoC's own
+    /// helpers and one may be the contract under test; [`Env::same_file`]
+    /// says which.
     pub helper_types: BTreeSet<String>,
+    /// What the code says about each of those contracts the test uses.
+    pub same_file: BTreeMap<String, Evidence>,
     pub declared_attackers: BTreeSet<String>,
     pub declared_privileged: BTreeSet<String>,
     pub declared_victims: BTreeSet<String>,
@@ -358,6 +404,12 @@ impl<'p> Env<'p> {
                 }
             }
         }
+        env.same_file = same_file::read(
+            &project.units[suite_unit].contracts,
+            trace,
+            |k| env.contract_type(k),
+            |k| env.values(k).into_iter().any(is_address_literal),
+        );
         env
     }
 
@@ -464,6 +516,61 @@ impl<'p> Env<'p> {
         self.values(k).into_iter().find_map(deployed_type)
     }
 
+    /// The contract type `k` is deployed as, or else declared with.
+    fn contract_type(&self, k: &str) -> Option<String> {
+        self.deployed_type(k)
+            .or_else(|| {
+                self.type_of(k)
+                    .filter(|t| {
+                        t.starts_with(|c: char| c.is_ascii_uppercase())
+                            || self.helper_types.contains(t.trim())
+                    })
+                    .map(str::to_string)
+            })
+            .map(|t| t.trim().to_string())
+    }
+
+    /// How the contract behind `k` is read, when its type is declared in the
+    /// test's own file.
+    pub fn same_file(&self, k: &str) -> Option<SameFile> {
+        let t = self.contract_type(k)?;
+        let evidence = self.same_file.get(&t)?;
+        if (is_helper_name(&t) || is_helper_name(k)) && !evidence.is_plain_ledger() {
+            return Some(SameFile::Helper);
+        }
+        Some(evidence.judge(|d| self.is_attacker(d)))
+    }
+
+    /// Why a contract declared in the test's own file is read as the contract
+    /// under test, for a finding to say; empty for any other address.
+    pub fn same_file_note(&self, e: &Expr) -> String {
+        let k = key(e);
+        match self.same_file(&k) {
+            Some(SameFile::Target { why, certain: true }) => {
+                let t = self.contract_type(&k).unwrap_or(k);
+                format!(
+                    " `{t}` is declared in the test's own file and is read as the contract under test: {why}."
+                )
+            }
+            _ => self.same_file_doubt(&k),
+        }
+    }
+
+    /// The same sentence only when the evidence is not conclusive.
+    pub fn same_file_doubt(&self, k: &str) -> String {
+        let Some(SameFile::Target {
+            why,
+            certain: false,
+        }) = self.same_file(k)
+        else {
+            return String::new();
+        };
+        let t = self.contract_type(k).unwrap_or_else(|| k.to_string());
+        format!(
+            " `{t}` is declared in the test's own file, and whether it is the contract under test is uncertain: {why}. If it is the PoC's own helper, this finding does not apply."
+        )
+    }
+
     pub fn class(&self, e: &Expr) -> Class {
         self.class_of(&key(e))
     }
@@ -481,11 +588,12 @@ impl<'p> Env<'p> {
         if is_mock_name(k) || is_mock_name(&type_name) {
             return Class::Mock;
         }
-        if deployed
-            .as_ref()
-            .is_some_and(|t| self.helper_types.contains(t.trim()))
-            || has_any(&words(k), HELPER_WORDS).is_some()
-        {
+        let same_file = self.same_file(k);
+        let helper = match &same_file {
+            Some(read) => deployed.is_some() && *read == SameFile::Helper,
+            None => is_helper_name(k),
+        };
+        if helper {
             return Class::Helper;
         }
         let label_user = self.label(k).is_some_and(|l| is_user_name(&l));
@@ -501,7 +609,9 @@ impl<'p> Env<'p> {
         }
         if let Some(t) = &ty {
             let contract_typed = t.starts_with(|c: char| c.is_ascii_uppercase());
-            if contract_typed && !self.helper_types.contains(t.trim()) {
+            let own = self.helper_types.contains(t.trim())
+                && !matches!(same_file, Some(SameFile::Target { .. }));
+            if contract_typed && !own {
                 return Class::Protocol(t.clone());
             }
             if t.starts_with("address")
@@ -666,7 +776,7 @@ fn is_eoa_constructor(e: &Expr) -> bool {
     false
 }
 
-fn is_address_literal(e: &Expr) -> bool {
+pub(crate) fn is_address_literal(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Lit(Lit::Address) => true,
         ExprKind::Call { args, .. } if args.len() == 1 => is_address_literal(&args[0]),

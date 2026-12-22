@@ -36,8 +36,8 @@ says it fires on, and how often does it fire on something it should not".
 | Tests | 886 |
 | Files the parser could not fully parse | 1 |
 | Tests with no finding at all | 248 |
-| Tests whose only finding is RG08 | 605 |
-| Tests with a finding other than RG08 | 20 in 0.2.0; 30 in 0.5.0; 33 in 0.6.0 |
+| Tests whose only finding is RG08 | 601 |
+| Tests with a finding other than RG08 | 20 in 0.2.0; 30 in 0.5.0; 33 in 0.6.0; 37 after 1.6.0 |
 
 The machine-readable version is `bench/defihacklabs.json`.
 
@@ -74,7 +74,7 @@ replaces this review is in `eval/` and `docs/precision.md`.
 RG03, RG06, RG07 and RG09 did not fire anywhere in the corpus. That is
 expected for RG03 and RG06, which are about harnesses that deploy the protocol
 themselves; the corpus forks real chains. RG03 still does not fire here in
-0.5.0, as a warning or as a note.
+0.5.0, as a warning or as a note. It does [after 1.6.0](#after-160-contracts-declared-in-the-tests-own-file).
 
 ### 0.5.0 counts on the same commit
 
@@ -111,6 +111,19 @@ not fire: no `setUp` both pranked as a role and wrote storage. The
 warning because it sat in `setUp` is an error now, except the one the rule
 still lowers because the slot names an attacker.
 
+### After 1.6.0: contracts declared in the test's own file
+
+Reading a same-file contract by its code
+([how it works](how-it-works.md#contracts-declared-in-the-tests-own-file))
+moved `bench/defihacklabs.json` once more: 658 findings became 663, and 33
+tests with a finding other than RG08 became 37. The five new findings are all
+RG03, four at the level note and one at warn, and none was removed. All five
+are labelled false positives: the contract is the attacker's own helper, which
+this corpus deploys against a target on a fork. Four of the five say in the
+message that the reading is uncertain. The labels are one AI agent's, written
+by the author of the change (`eval/labels/2026-12-22-single-file.jsonl`), so
+they are in-sample and not blind.
+
 ### Shipped severity under the precision floor
 
 The levels in the tables above are the levels each rule raises. Since the
@@ -118,8 +131,8 @@ severity floor ([precision](precision.md)), a finding ships at the lower of
 that level and the level its rule has earned in that language on a fresh
 measured cell. No committed cell is fresh yet, so every finding on this
 corpus ships as `note`, and `bench/defihacklabs.json`, which records shipped
-levels, counts all 658 findings as notes. The finding and test counts did not
-change; only the shipped level did.
+levels, counted all 658 findings of that tree as notes, and counts all 663 of this one.
+The floor changed no finding or test count; only the shipped level moved.
 
 `bench/defihacklabs.json` records both levels per rule: `raised` is the
 level the rule raised, `findings` the level it shipped at. Every finding
@@ -129,6 +142,7 @@ also prints both in its record line (`raised warn, shipped note`).
 |---|---|---|
 | RG01 | 1 error | 1 note |
 | RG02 | 15 warn | 15 note |
+| RG03 | 1 warn, 4 note | 5 note |
 | RG04 | 10 error, 1 warn | 11 note |
 | RG05 | 4 warn | 4 note |
 | RG08 | 16 error, 595 warn | 611 note |

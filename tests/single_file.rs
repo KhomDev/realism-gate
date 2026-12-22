@@ -273,3 +273,59 @@ fn a_ledger_named_helper_is_still_the_target() {
     );
     assert!(rules(&found).contains(&"RG06"), "{found:?}");
 }
+
+/// Two shapes from public reproductions: a helper whose type name starts in
+/// lower case and that acts on a fork address, and one that is handed the fork
+/// address through a variable.
+#[test]
+fn a_helper_that_acts_on_a_fork_address_is_clean() {
+    let helpers = r#"
+interface IMarket { function borrow(uint256) external; }
+contract payload {
+  IMarket market = IMarket(0x00000000000000000000000000000000000000A1);
+  function dump() external { market.borrow(1 ether); }
+}
+contract Buyer {
+  address m;
+  constructor(address x) { m = x; }
+  function go() external { IMarket(m).borrow(1 ether); }
+}
+"#;
+    let found = single(
+        helpers,
+        r#"
+  address market = 0x00000000000000000000000000000000000000A1;
+  function setUp() public { vm.createSelectFork("mainnet", 19_000_000); }
+  function test_x() public {
+    uint256 before = market.balance;
+    payload p = new payload(); vm.deal(address(p), 0); p.dump();
+    Buyer b = new Buyer(market); vm.deal(address(b), 1 ether); b.go();
+    assertLt(market.balance, before);
+  }
+"#,
+    );
+    assert_eq!(rules(&found), Vec::<&str>::new(), "{found:?}");
+}
+
+/// Being called by the exploit is weak evidence when the exploit also acts on
+/// something else.
+#[test]
+fn a_called_contract_beside_another_target_is_uncertain() {
+    let found = single(
+        "interface IMarket { function borrow(uint256) external; }\ncontract Money { uint256 x; function prepare() external { x = 1; } }",
+        r#"
+  IMarket market = IMarket(0x00000000000000000000000000000000000000A1);
+  function test_x() public {
+    uint256 before = address(market).balance;
+    Money m = new Money(); vm.deal(address(m), 1 ether); m.prepare();
+    market.borrow(1 ether);
+    assertLt(address(market).balance, before);
+  }
+"#,
+    );
+    let m = message(&found, "RG06");
+    assert!(
+        m.contains("uncertain") && m.contains("also acts on `market`"),
+        "{m}"
+    );
+}

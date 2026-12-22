@@ -26,6 +26,12 @@ A tool that checks proofs should be exact about what it does not check.
 - Code in other contracts the test calls externally is not followed. An
   assertion inside an external helper contract does not count for RG08.
 - `invariant_*` and stateful fuzz entry points are not checked.
+- A contract declared in the test's own file is sorted into target or exploit
+  helper by reading its code
+  ([how it works](how-it-works.md#contracts-declared-in-the-tests-own-file)). A
+  target named `Mock...` or `Attacker...` is still exempt by its name, whether
+  it is declared in the file or imported. An interface declared in the test's
+  file is not read as a contract under review, so RG06 is silent on it.
 - Yul blocks are skipped.
 
 ## It approximates
