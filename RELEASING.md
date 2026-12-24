@@ -265,6 +265,13 @@ Run from a clean checkout of `main`.
     git tag -f -a v1 -m "v1: floating major tag, now vX.Y.Z" <commit>
     git push --force origin v1
     ```
+16. Publish the release to the MCP Registry, and wait for the run to pass:
+    ```bash
+    gh workflow run publish-mcp.yml --ref main -f tag=vX.Y.Z
+    ```
+    It needs no login: the registry accepts GitHub's proof that the workflow
+    belongs to this account. `mcp-publisher login github` works too, but that
+    login expires after five minutes.
 
 ## Reproducible archives
 
