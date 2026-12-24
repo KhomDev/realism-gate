@@ -33,9 +33,10 @@ may change in any minor release.
 
 ### Not fixed
 
-- `verify-fix` still passes your environment variables to forge, so a PoC can
-  read them. Fork PoCs often take their RPC URL that way, so hiding them needs a
-  new flag, which a patch release does not add. Use a container.
+- With `--allow-host`, a PoC can still read your environment variables, and any
+  file its `fs_permissions` name for reading, and it has the network. Fork PoCs
+  often take their RPC URL from a variable, so hiding them needs a new flag,
+  which a patch release does not add. Use a container for a PoC you do not trust.
 
 ## [1.8.0] - 2026-12-24
 
