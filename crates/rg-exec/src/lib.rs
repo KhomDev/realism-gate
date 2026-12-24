@@ -43,7 +43,10 @@
 
 #![forbid(unsafe_code)]
 
+mod settings;
+
 use serde_json::Value;
+use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
@@ -111,6 +114,8 @@ impl std::fmt::Display for VerifyError {
 struct Side {
     passed: bool,
     detail: String,
+    /// Settings of the tree's `foundry.toml` that forge did not get.
+    ignored: BTreeSet<String>,
 }
 
 /// Runs forge twice. `Ok` is a pass-or-fail of the fix; `Err` is forge
@@ -183,6 +188,10 @@ fn verify_with_global_config(
         work
     };
 
+    // Once per tree, before anything runs: forge repeats the comments in the
+    // build output it leaves in the copy.
+    settings::refuse_inline_config(&baseline, "the copied project")?;
+    settings::refuse_inline_config(&patched, "the patched tree")?;
     // Before the first run: both copies and the global config.
     revalidate_trees(
         global_config,
@@ -203,7 +212,16 @@ fn verify_with_global_config(
         ],
     )?;
     let after = run_forge(req, &patched, "patched")?;
-    let detail = format!("unpatched: {}\npatched: {}", before.detail, after.detail);
+    let mut detail = format!("unpatched: {}\npatched: {}", before.detail, after.detail);
+    let ignored: Vec<String> = before
+        .ignored
+        .union(&after.ignored)
+        .map(|key| key.escape_debug().to_string())
+        .collect();
+    if !ignored.is_empty() {
+        detail.push_str("\nfoundry.toml settings that were not used: ");
+        detail.push_str(&ignored.join(", "));
+    }
     if !before.passed {
         return Ok(Outcome::BugDoesNotReproduce { detail });
     }
@@ -395,7 +413,7 @@ fn run_forge(req: &Request, work: &Path, label: &str) -> Result<Side, VerifyErro
     // checked. Removing the variable is not enough: Foundry loads a `.env`
     // after it starts, and dotenvy does not override an existing variable, so
     // an inherited absolute value is what stops a `.env` from redirecting it.
-    let config = pinned_config(work)?;
+    let (config, ignored) = pinned_config(work)?;
     let mut cmd = forge_command(&forge);
     cmd.current_dir(work)
         .arg("test")
@@ -432,8 +450,20 @@ fn run_forge(req: &Request, work: &Path, label: &str) -> Result<Side, VerifyErro
         Ok(r) => r,
         Err(reason) => {
             return Err(VerifyError(format!(
-                "forge did not run the PoC on the {label} tree (compile or usage error; {reason}):\n{}",
-                first_lines(&format!("{stdout}\n{stderr}"), 20)
+                "forge did not run the PoC on the {label} tree (compile or usage error; {reason}):\n{}{}",
+                first_lines(&format!("{stdout}\n{stderr}"), 20),
+                if ignored.is_empty() {
+                    String::new()
+                } else {
+                    let names: Vec<String> = ignored
+                        .iter()
+                        .map(|k| k.escape_debug().to_string())
+                        .collect();
+                    format!(
+                        "\nfoundry.toml settings that were not used: {}",
+                        names.join(", ")
+                    )
+                }
             )));
         }
     };
@@ -444,6 +474,7 @@ fn run_forge(req: &Request, work: &Path, label: &str) -> Result<Side, VerifyErro
         Ok(Side {
             passed: true,
             detail: format!("{label} passed ({} test(s), exit 0)", results.len()),
+            ignored,
         })
     } else if any_fail && !exit_ok {
         Ok(Side {
@@ -453,6 +484,7 @@ fn run_forge(req: &Request, work: &Path, label: &str) -> Result<Side, VerifyErro
                 results.iter().filter(|p| !**p).count(),
                 results.len()
             ),
+            ignored,
         })
     } else {
         Err(VerifyError(format!(
@@ -789,19 +821,17 @@ fn refuse_dotenv(dir: &Path, what: &str) -> Result<(), VerifyError> {
     }
 }
 
-/// The absolute path of the config the forge child is pinned to. If the tree
-/// has no `foundry.toml`, a minimal one is created in the copy. The config
-/// has already been checked for `ffi` and `fs_permissions` by
-/// `refuse_config_dir`; the absolute path is
-/// what stops a `.env` from redirecting `FOUNDRY_CONFIG` (dotenvy does not
-/// override an already-set variable).
-fn pinned_config(dir: &Path) -> Result<PathBuf, VerifyError> {
+/// Writes the config the forge child is pinned to and returns its absolute
+/// path, with the names of the project's settings it leaves out. The project's
+/// own `foundry.toml` in the copy is replaced (see [`settings`]). The absolute
+/// path is what stops a `.env` from redirecting `FOUNDRY_CONFIG` (dotenvy does
+/// not override an already-set variable).
+fn pinned_config(dir: &Path) -> Result<(PathBuf, BTreeSet<String>), VerifyError> {
     let path = absolute_from_cwd(&dir.join("foundry.toml"))?;
-    if !path.is_file() {
-        std::fs::write(&path, "[profile.default]\n")
-            .map_err(|e| VerifyError(format!("{}: {e}", display_path(&path))))?;
-    }
-    Ok(path)
+    let (text, ignored) = settings::settings(read_config(&path)?.as_ref());
+    std::fs::write(&path, text)
+        .map_err(|e| VerifyError(format!("{}: {e}", display_path(&path))))?;
+    Ok((path, ignored))
 }
 
 /// Foundry's global config: `~/.foundry/foundry.toml`, where the home

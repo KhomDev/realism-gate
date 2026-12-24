@@ -65,7 +65,8 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// A forge stand-in that records that it ran, records the `FOUNDRY_CONFIG`
+/// A forge stand-in that records that it ran, leaves build output that repeats
+/// a doc comment (as forge does in its artifacts), records the `FOUNDRY_CONFIG`
 /// value it inherited and that file's content, and prints one passing test.
 fn fake_forge(dir: &Path) -> (PathBuf, PathBuf) {
     let marker = dir.join("forge-ran.txt");
@@ -78,7 +79,7 @@ fn fake_forge(dir: &Path) -> (PathBuf, PathBuf) {
         std::fs::write(
             &p,
             format!(
-                "#!/bin/sh\nprintf 'ran\\n' > '{}'\nprintf '%s' \"${{FOUNDRY_CONFIG:-}}\" > '{}'\ncat \"${{FOUNDRY_CONFIG:-/dev/null}}\" > '{}' 2>/dev/null\nprintf '%s\\n' '{{\"t\":{{\"test_a\":{{\"success\":true}}}}}}'\nexit 0\n",
+                "#!/bin/sh\nmkdir -p out\nprintf '%s' '\"forge-config: default.fuzz.runs = 5\\n\"' > out/P.json\nprintf 'ran\\n' > '{}'\nprintf '%s' \"${{FOUNDRY_CONFIG:-}}\" > '{}'\ncat \"${{FOUNDRY_CONFIG:-/dev/null}}\" > '{}' 2>/dev/null\nprintf '%s\\n' '{{\"t\":{{\"test_a\":{{\"success\":true}}}}}}'\nexit 0\n",
                 marker.display(),
                 config_value.display(),
                 config_content.display()
@@ -96,7 +97,7 @@ fn fake_forge(dir: &Path) -> (PathBuf, PathBuf) {
         std::fs::write(
             &p,
             format!(
-                "@echo off\r\n> \"{}\" echo ran\r\n> \"{}\" echo %FOUNDRY_CONFIG%\r\ntype \"%FOUNDRY_CONFIG%\" > \"{}\" 2>nul\r\necho {{\"t\":{{\"test_a\":{{\"success\":true}}}}}}\r\nexit /b 0\r\n",
+                "@echo off\r\nmkdir out 2>nul\r\n> out\\P.json echo \"forge-config: default.fuzz.runs = 5\\n\"\r\n> \"{}\" echo ran\r\n> \"{}\" echo %FOUNDRY_CONFIG%\r\ntype \"%FOUNDRY_CONFIG%\" > \"{}\" 2>nul\r\necho {{\"t\":{{\"test_a\":{{\"success\":true}}}}}}\r\nexit /b 0\r\n",
                 marker.display(),
                 config_value.display(),
                 config_content.display()
