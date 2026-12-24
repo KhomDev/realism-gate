@@ -8,6 +8,35 @@ may change in any minor release.
 
 ## [Unreleased]
 
+### Security
+
+- **A project could run programs on your machine through `verify-fix`, although
+  its `foundry.toml` passed every check.** With `--allow-host`, a PoC project
+  could do it by inheriting `ffi` from a second config file, by naming a file in
+  the project as its Solidity or Vyper compiler, or by using the old `[default]`
+  section. A `forge-config:` comment could also give the test write access to
+  files outside the project. All of these work in 1.8.0; earlier versions with
+  `verify-fix` were not tested, and should be treated as affected. In a container
+  the same project could do this only inside the container.
+
+  `verify-fix` no longer runs forge with the project's config. It writes one that
+  carries over a list of allowed settings, and refuses a `forge-config:` comment
+  that sets anything else. `check` never runs forge and is not affected.
+
+  If you ran `verify-fix --allow-host` on a project you did not trust, treat that
+  machine as one that ran its code.
+
+### Changed
+
+- `verify-fix` names the `foundry.toml` settings it did not use. A project that
+  needs one of them to compile now fails with an error that lists it.
+
+### Not fixed
+
+- `verify-fix` still passes your environment variables to forge, so a PoC can
+  read them. Fork PoCs often take their RPC URL that way, so hiding them needs a
+  new flag, which a patch release does not add. Use a container.
+
 ## [1.8.0] - 2026-12-24
 
 Minor release, milestone "hidden pranks". **Two things to check before you

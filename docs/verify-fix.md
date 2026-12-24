@@ -134,15 +134,33 @@ boundary.
 A project that grants itself write access is refused even when the PoC does
 not use it; narrow the entry to `access = "read"` for `verify-fix`.
 
+### The project does not configure forge
+
+The checks above refuse a project that asks for `ffi` or for write access. They
+are not what forge runs with. In each copy, `foundry.toml` is replaced by one
+that carries over a list of settings, each checked for its kind: paths inside
+the project, remappings, a compiler version number, the EVM version, optimizer,
+block, account and fork settings, `rpc_endpoints`, fuzz and invariant limits,
+and read-only `fs_permissions`. Everything else is left out, including a second
+config file, a compiler given as a path, and any setting this version does not
+know. What was left out is named in the output, because it can change the build.
+
+Foundry also reads settings from `forge-config:` comments. They may set fuzz and
+invariant limits, `isolate`, `allow_internal_expect_revert` and `evm_version`.
+Any other one is refused before forge starts, in every file of both copies.
+
+The global config is yours and is not replaced. It is still parsed for `ffi` and
+`fs_permissions`.
+
 The global config path is resolved from `USERPROFILE` (then `HOME`) on
 Windows and from `HOME` elsewhere. Foundry may resolve the OS known profile
 folder instead, so a config in that folder can differ from the one checked
 when those variables are overridden; `docs/threat-model.md` H5 records that
 residual.
 
-`FOUNDRY_CONFIG` is set on the forge child to the absolute path of a config
-inside the copy that this command checked. If the tree has no `foundry.toml`,
-a minimal `[profile.default]` file is created in the copy and pinned. This is
+`FOUNDRY_CONFIG` is set on the forge child to the absolute path of the config
+this command wrote inside the copy. If the tree has no `foundry.toml`, that is
+a minimal `[profile.default]` file. This is
 deliberate: Foundry loads a `.env` after it starts, and dotenvy does not
 override an already-set variable, so deleting `FOUNDRY_CONFIG` would let a
 `.env` point it at a config the guard never parsed. As defense in depth, a
