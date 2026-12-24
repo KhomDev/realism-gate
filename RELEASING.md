@@ -77,6 +77,10 @@ list, in substance:
   Action description was shortened to 113 characters so the Actions
   Marketplace form accepts it (the limit is fewer than 125). 1.5.2 still
   carries the 136-character description.
+- **1.8.0 (2026-12-24) breaks two rules above.** It is a minor two days after
+  1.7.0, and it raises RG02 to error for a prank encoded into a low-level call
+  without a measured cell: no opened corpus contains that form, so there is no n
+  to report. The maintainer asked for the release. Not a precedent.
 
 ## Compatibility policy
 
