@@ -2465,7 +2465,9 @@ dependencies = [
 name = "rg-exec"
 version = "1.8.0"
 dependencies = [
+ "serde",
  "serde_json",
+ "sha3",
  "tempfile",
  "toml",
 ]

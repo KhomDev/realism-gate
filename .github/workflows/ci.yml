@@ -149,6 +149,31 @@ jobs:
         shell: bash
         run: bash scripts/test-package-release.sh
 
+  # ------------------------------------------------------- trace, in a container
+  trace:
+    name: trace (container)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install toolchain
+        run: rustup toolchain install stable --profile minimal
+
+      - name: Build
+        run: cargo build --locked
+
+      - name: Build the image from the printed Dockerfile
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./target/debug/realism-gate trace --print-dockerfile \
+            | docker build --build-arg SOLC=0.8.30 -t realism-gate-trace:1.5.1 -
+
+      # The fakes, the honest PoCs, and a project that tries to reach the
+      # network, the environment, the files and a shell.
+      - name: Run it
+        run: bash scripts/test-trace-container.sh target/debug/realism-gate
+
   # ------------------------------------------------------------- supply chain
   deny:
     name: cargo-deny

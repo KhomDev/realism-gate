@@ -35,7 +35,7 @@ If the user supplied a patch or a `poc-patched/` tree, ask them to also run `rea
 
 ## What this does not do
 
-The checker reads the test and the report. It does not run the PoC except `verify-fix`, which runs forge locally. It does not read the chain, so a pinned-block balance under its fixed bound is not checked. It does not read a protocol's documentation; RG17 is silent only when the author cites that documentation. Claim binding cannot confirm a role the test does not grant, an asset the PoC never names, an amount stated only in prose, or a citation without a target commit. It does not decide a payout, and it does not decide whether the finding is new; that is a different question and a different tool.
+The checker reads the test and the report. It does not run the PoC except `verify-fix`, which runs forge locally, and `trace`, which runs it in a container. It does not read the chain, so a pinned-block balance under its fixed bound is not checked. It does not read a protocol's documentation; RG17 is silent only when the author cites that documentation. Claim binding cannot confirm a role the test does not grant, an asset the PoC never names, an amount stated only in prose, or a citation without a target commit. It does not decide a payout, and it does not decide whether the finding is new; that is a different question and a different tool.
 
 ## Commands
 

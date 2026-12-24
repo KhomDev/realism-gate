@@ -43,6 +43,9 @@
 
 #![forbid(unsafe_code)]
 
+pub mod container;
+pub mod trace;
+
 use serde_json::Value;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -1021,18 +1024,23 @@ fn dest_in(dir: &Path, rel: &str) -> Result<PathBuf, VerifyError> {
 /// existing directory, so two copies can never share a tree. A shared tree is
 /// what let one test remove the working directory another test's forge was
 /// running in.
-fn copy_of(from: &Path) -> Result<PathBuf, VerifyError> {
+fn new_temp_dir() -> Result<PathBuf, VerifyError> {
     static SEQ: AtomicU64 = AtomicU64::new(0);
-    let to = loop {
+    loop {
         let seq = SEQ.fetch_add(1, Ordering::Relaxed);
         let candidate =
             std::env::temp_dir().join(format!("realism-gate-verify-{}-{seq}", std::process::id()));
         match std::fs::create_dir(&candidate) {
-            Ok(()) => break candidate,
+            Ok(()) => return Ok(candidate),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(VerifyError(format!("{}: {e}", candidate.display()))),
         }
-    };
+    }
+}
+
+/// A copy of a project in a fresh directory from [`new_temp_dir`].
+fn copy_of(from: &Path) -> Result<PathBuf, VerifyError> {
+    let to = new_temp_dir()?;
     if let Err(e) = copy_tree(from, &to) {
         let _ = std::fs::remove_dir_all(&to);
         return Err(e);
