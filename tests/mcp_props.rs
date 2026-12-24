@@ -1,8 +1,3 @@
-//! Property tests for the MCP server's request handling (`src/mcp.rs`): any
-//! JSON gets a well-formed answer or none, a client string never reaches the
-//! checker's command line as a flag, and arbitrary bytes on stdin never
-//! panic the reader or the loop.
-
 use proptest::prelude::*;
 use realism_gate::mcp::{self, Framing, INVALID_PARAMS, Incoming, Policy, Ran};
 use serde_json::{Value, json};
@@ -56,7 +51,6 @@ fn arb_json() -> impl Strategy<Value = Value> {
     })
 }
 
-/// A request shaped like a real one, with arbitrary arguments.
 fn arb_call() -> impl Strategy<Value = Value> {
     (
         prop_oneof![
@@ -91,9 +85,6 @@ fn record(calls: &mut Vec<Vec<String>>) -> impl FnMut(&[String]) -> Result<Ran, 
     }
 }
 
-/// The only argv elements a client may influence are path values (after
-/// `--` or after a flag that takes a path), the fail_on level and a rule
-/// id. Everything else is one of these fixed tokens.
 const FIXED: &[&str] = &[
     "check",
     "rules",

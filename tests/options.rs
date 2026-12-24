@@ -1,6 +1,3 @@
-//! realism-gate.toml, --severity, --exclude, --changed-since, the Markdown
-//! format and the allow comment without parentheses.
-
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -9,7 +6,6 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// A scratch project with two test files: one error (RG06), one warning (RG11).
 fn project(name: &str) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
@@ -59,9 +55,6 @@ fn pair(r: &str, s: &str) -> (String, String) {
     (r.to_string(), s.to_string())
 }
 
-/// A rule's level `raw` on Solidity as it ships by default: capped by the
-/// RG-A5 severity floor (`note` while the cell is in-sample). A level set by
-/// the config or `--severity` is not capped.
 fn shipped(r: &str, raw: &str) -> (String, String) {
     use realism_gate::Severity::{Error, Note, Warn};
     let level = match raw {

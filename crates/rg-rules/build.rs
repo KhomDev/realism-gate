@@ -1,12 +1,3 @@
-//! Derives the shipped severity table from `data/measured.json` at build
-//! time, by the severity floor in `src/rules/measured/floor.rs`.
-//!
-//! The output, `$OUT_DIR/derived_severity.rs`, is one row per rule and
-//! language cell in the data file: the level the floor allows. A cell that is
-//! not measured, or not marked `"fresh": true`, derives `note`. Replacing the
-//! cells (for example with P2R-2 FINAL cells) is a data change: the next build
-//! re-derives the table, and nothing here or in the catalog is edited.
-
 use std::fmt::Write as _;
 use std::path::PathBuf;
 

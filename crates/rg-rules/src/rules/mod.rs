@@ -1,5 +1,3 @@
-//! The rules, and the machinery they share.
-
 pub mod catalog;
 pub mod evidence;
 mod injection;
@@ -21,7 +19,6 @@ pub use rg_ir::snippet;
 
 use crate::finding::Severity;
 
-/// A finding before it is placed in a file and attached to a test.
 #[derive(Debug, Clone)]
 pub struct Raw {
     pub rule: &'static str,
@@ -32,39 +29,24 @@ pub struct Raw {
     pub evidence: String,
 }
 
-/// Everything a rule can look at for one test.
 pub struct Ctx<'p, 'a> {
     pub project: &'p Project,
     pub suite: &'a Suite<'p>,
     pub trace: &'a Trace<'p>,
     pub env: &'a Env<'p>,
-    /// Whether the suite's source, read as a whole, concedes a fee loss.
-    /// Computed once per suite: scanning and lowercasing the file per test
-    /// made a large suite quadratic.
     pub fee_concession: bool,
-    /// For each op, the sender of that op if it is an external call or a
-    /// deployment.
     pub senders: Vec<Option<Sender<'p>>>,
-    /// Ops that switch sender, with the address switched to.
     pub switches: Vec<(usize, &'p Expr)>,
-    /// The file the test function is written in.
     pub test_unit: usize,
-    /// The RG-A1 program model of `--model-target`, when one was supplied.
-    /// RG02 and RG03 read the authority an entry point requires from it;
-    /// without one they read names and the test's own grant data.
     pub program: Option<&'a rg_program::ProgramModel>,
 }
 
-/// What the program model says an external call requires of its caller.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ModelGate {
-    /// `onlyOwner`, `onlyRole(..)`, or a `msg.sender` check the model names.
     Gated,
-    /// The model resolved the function and it requires no caller authority.
     Ungated,
 }
 
-/// The whole-file fact a rule needs, computed once per suite.
 pub fn fee_concession(source: &str) -> bool {
     realism::file_concedes_fee_loss(&source.to_ascii_lowercase())
 }
@@ -74,14 +56,6 @@ impl<'p> Ctx<'p, '_> {
         self.trace.ops[i].unit
     }
 
-    /// What the program model says the external call at op `i` requires,
-    /// when a model was supplied and it resolves the function without doubt.
-    /// The caller passes an external call (RG03 filters for one); any other
-    /// call simply finds no entry point of its name.
-    /// The receiver's contract type picks the contract; when the test does
-    /// not say it, the function name must resolve the same way in every
-    /// contract that defines it. An `Unknown` authority, or a disagreement
-    /// between candidates, is no answer.
     pub fn model_gate(&self, i: usize) -> Option<ModelGate> {
         let model = self.program?;
         let call = self.trace.ops.get(i)?.call()?;
@@ -158,8 +132,6 @@ impl<'p> Ctx<'p, '_> {
     }
 }
 
-/// Runs every rule on one test. Rules that read only the declaration run
-/// elsewhere, once per run.
 pub fn check_test<'p>(
     project: &'p Project,
     suite: &Suite<'p>,
@@ -170,7 +142,6 @@ pub fn check_test<'p>(
     check_test_with(project, suite, trace, env, fee_concession, None)
 }
 
-/// [`check_test`] with the RG-A1 program model of `--model-target`.
 pub fn check_test_with<'p>(
     project: &'p Project,
     suite: &Suite<'p>,
@@ -212,8 +183,6 @@ pub fn check_test_with<'p>(
     out
 }
 
-/// The first sentence of a rule's fix for findings in `lang`, used as the
-/// one-line help.
 pub fn help(r: &RuleInfo, lang: Lang) -> &'static str {
     let fix = r.fix_for(lang);
     match fix.find(". ") {

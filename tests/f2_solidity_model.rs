@@ -1,23 +1,7 @@
-//! F2: the Solidity rule path reads the RG-A1 program model of
-//! `--model-target`.
-//!
-//! RG03 takes "is this call access-controlled" from the model when the model
-//! finds a gate (`onlyOwner` on a function whose name says nothing). A model
-//! answer of "no caller authority" clears nothing, for RG02 or RG03: the
-//! resolver misses guards delegated to libraries. Without a model both rules
-//! are unchanged (the golden manifest pins that byte for byte). The contracts are
-//! synthetic, written for this file.
-
 use realism_gate::Severity;
 use realism_gate::engine::{Options, Report, analyze};
 use realism_gate::project::Project;
 
-/// The severity a finding ships at: the rule's own level `raw`, capped by the
-/// RG-A5 severity floor for the rule in the file's language
-/// (`rules::measured`, derived from `data/measured.json`). While every
-/// committed cell is in-sample the floor is `note`, so this is `note`; when a
-/// fresh FINAL cell lifts a rule, the raw level written in the test is what
-/// the assertion checks again.
 fn floored(rule: &str, file: &str, raw: Severity) -> Severity {
     realism_gate::rules::measured::shipped(
         rule,
@@ -26,10 +10,6 @@ fn floored(rule: &str, file: &str, raw: Severity) -> Severity {
     )
 }
 
-/// RG03's level when the model finds an owner gate, as it ships on Solidity.
-/// The rule raises `warn`; while the Solidity RG03 cell is in-sample the
-/// floor caps it at `note`, so the model's answer is visible in the message
-/// and the binding record, not in the severity, until a fresh cell lands.
 fn gated_rg03() -> Severity {
     floored("RG03", "test/Harvest.t.sol", Severity::Warn)
 }
@@ -41,8 +21,6 @@ fn scratch(name: &str) -> std::path::PathBuf {
     dir
 }
 
-/// A target checkout with one `Vault`. `harvest_modifier` and
-/// `deposit_modifier` are written after the function's parameter list.
 fn vault_model(
     name: &str,
     harvest_modifier: &str,
@@ -81,8 +59,6 @@ contract Vault {{
     model
 }
 
-/// The test contract deploys the vault, so it is the vault's owner, and then
-/// calls `harvest`, a name that does not read as access-controlled.
 const DEPLOYER_HARVESTS: &str = r#"// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 import "forge-std/Test.sol";
@@ -103,7 +79,6 @@ contract HarvestTest is Test {
 }
 "#;
 
-/// The exploit pranks as `admin` (a role by name) to call `deposit`.
 const ADMIN_DEPOSITS: &str = r#"// SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 import "forge-std/Test.sol";
@@ -253,9 +228,6 @@ fn f2_the_cli_passes_the_model_to_the_solidity_rules() {
 // ---------------------------------------------------------------------------
 // Which entry point the model answers with
 
-/// A target with two contracts that both define `harvest` (and an open
-/// `ping`), each with its own modifier on `harvest`. `Zeta` is written after
-/// `Alpha`, so it is the last candidate.
 fn two_contracts(name: &str, alpha: &str, zeta: &str) -> rg_program::ProgramModel {
     let dir = scratch(name);
     for (contract, modifier) in [("Alpha", alpha), ("Zeta", zeta)] {
@@ -272,7 +244,6 @@ fn two_contracts(name: &str, alpha: &str, zeta: &str) -> rg_program::ProgramMode
     model
 }
 
-/// The test contract deploys `T` and calls `harvest` on it.
 fn deploys_and_harvests(t: &str) -> String {
     format!(
         "// SPDX-License-Identifier: MIT\npragma solidity ^0.8.20;\nimport \"forge-std/Test.sol\";\ncontract HarvestTest is Test {{\n    {t} vault;\n    function setUp() public {{ vault = new {t}(); }}\n    function testHarvest() public {{\n        uint256 before = address(this).balance;\n        vault.harvest();\n        assertGt(address(this).balance, before);\n    }}\n}}\n"

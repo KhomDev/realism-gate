@@ -1,17 +1,3 @@
-//! Inline suppressions:
-//!
-//! ```solidity
-//! // realism-gate: allow(RG04) the slot is the attacker's own token balance
-//! vm.store(address(token), slot, bytes32(amount));
-//! ```
-//!
-//! The parentheses are optional: `realism-gate: allow RG04 <reason>` and
-//! `realism-gate: allow RG04, RG06 <reason>` mean the same thing.
-//!
-//! A directive applies to its own line and the line below it. It must give a
-//! reason; a bare `allow(RG04)` is ignored and the finding stays active, with a
-//! note in the output saying why.
-
 use regex::Regex;
 use std::sync::OnceLock;
 
@@ -32,7 +18,6 @@ fn pattern() -> &'static Regex {
     })
 }
 
-/// Every directive in a source file.
 pub fn directives(source: &str) -> Vec<Directive> {
     let mut out = Vec::new();
     for (i, line) in source.lines().enumerate() {
@@ -64,7 +49,6 @@ pub fn directives(source: &str) -> Vec<Directive> {
     out
 }
 
-/// The directive that applies to a finding of `rule` at `line`, if any.
 pub fn find<'a>(directives: &'a [Directive], rule: &str, line: u32) -> Option<&'a Directive> {
     directives
         .iter()

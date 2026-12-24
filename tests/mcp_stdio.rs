@@ -1,13 +1,3 @@
-//! Drives the real stdio MCP binary the way an MCP client does: a
-//! newline-delimited JSON-RPC session (initialize, notifications/initialized,
-//! tools/list, tools/call), with the real `realism-gate` binary behind it.
-//! Every tool's text is compared byte for byte with a direct run of the CLI,
-//! so the server cannot add, drop or round a number.
-//!
-//! The framing is client-controlled, so an oversized `Content-Length` or line
-//! must produce a JSON-RPC error and stop the process, not an allocation of
-//! the requested size.
-
 use serde_json::{Value, json};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
@@ -35,7 +25,6 @@ fn server(cwd: &Path) -> Command {
     c
 }
 
-/// A minimal MCP client over newline-delimited JSON.
 struct Client {
     child: Child,
     stdin: Option<ChildStdin>,
@@ -111,7 +100,6 @@ impl Client {
         )
     }
 
-    /// Close stdin and return the exit code and stderr.
     fn finish(mut self) -> (Option<i32>, String) {
         drop(self.stdin.take());
         let mut rest = Vec::new();
@@ -123,7 +111,6 @@ impl Client {
     }
 }
 
-/// The text of a tool result, without the fence.
 fn body(out: &Value) -> &str {
     let text = out["result"]["content"][0]["text"]
         .as_str()
@@ -132,7 +119,6 @@ fn body(out: &Value) -> &str {
         .expect("the text is fenced as data")
 }
 
-/// The CLI run with the same argv, for comparison.
 fn direct(cwd: &Path, args: &[&str]) -> (i32, String, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_realism-gate"))
         .current_dir(cwd)
@@ -462,7 +448,6 @@ fn version_help_and_bad_settings() {
     }
 }
 
-/// Reads one `Content-Length` frame from `input`.
 fn read_frame(input: &mut dyn Read) -> Vec<u8> {
     let mut header = Vec::new();
     let mut byte = [0u8; 1];

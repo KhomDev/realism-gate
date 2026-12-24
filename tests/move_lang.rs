@@ -1,5 +1,3 @@
-//! Move examples in the rule pages, and the fixture modules.
-
 use realism_gate::Severity::{self, Error, Warn};
 use realism_gate::engine::{Options, analyze};
 use realism_gate::project::{Project, discover};
@@ -43,12 +41,6 @@ fn move_examples_in_the_rule_pages_are_true() {
     }
 }
 
-/// The severity a finding ships at: the rule's own level `raw`, capped by the
-/// RG-A5 severity floor for the rule in the file's language
-/// (`rules::measured`, derived from `data/measured.json`). While every
-/// committed cell is in-sample the floor is `note`, so this is `note`; when a
-/// fresh FINAL cell lifts a rule, the raw level written in the test is what
-/// the assertion checks again.
 fn floored(rule: &str, file: &str, raw: Severity) -> Severity {
     realism_gate::rules::measured::shipped(
         rule,

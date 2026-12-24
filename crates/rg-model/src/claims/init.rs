@@ -1,12 +1,6 @@
-//! `realism-gate init-claims`: a commented claims template from a report.
-
 use super::SCHEMA;
 use super::extract;
 
-/// The template for `report`. Every claim field is present and commented out:
-/// a field the author leaves out is not claimed, and gets no row in the
-/// table. The headings and the identifiers found in the report are quoted
-/// back as hints, so the author does not have to retype them.
 pub fn template(report: &str, source: &str) -> String {
     let mut out = String::new();
     out.push_str(&format!(
@@ -80,7 +74,6 @@ fn attacker_text(a: &super::Attacker) -> String {
     }
 }
 
-/// The report's section headings, in order, without the leading `#` marks.
 pub fn headings(report: &str) -> Vec<String> {
     report
         .lines()

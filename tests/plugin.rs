@@ -1,9 +1,3 @@
-//! The Claude Code plugin (`plugin/`) is linked to the crate: its version is the
-//! crates.io release it installs, so the plugin, the marketplace entry and
-//! `Cargo.toml` must carry the same version, and the plugin's skill must be the
-//! repository's skill byte for byte. A release that bumps one without the
-//! others fails here.
-
 use std::path::Path;
 
 fn root() -> &'static Path {
@@ -18,8 +12,6 @@ fn json(rel: &str) -> serde_json::Value {
     serde_json::from_str(&read(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"))
 }
 
-/// The version cargo compiled this crate with (workspace-inherited or not):
-/// the crates.io release a plugin of the same version installs.
 fn crate_version() -> String {
     env!("CARGO_PKG_VERSION").to_string()
 }
@@ -70,12 +62,6 @@ fn the_installer_pins_the_plugin_version_and_only_uses_cargo() {
     );
 }
 
-/// Command files take the same frontmatter as skills. Current Claude Code docs
-/// substitute `${CLAUDE_PLUGIN_ROOT}` in a plugin skill's markdown body and in
-/// its `allowed-tools` Bash rules, and `:*` at the end of a rule is the same
-/// trailing wildcard as ` *` (it is only a wildcard at the end). The body and
-/// the rule must name the same path, so the expanded rule matches the command
-/// the body tells Claude to run.
 #[test]
 fn command_allowed_tools_expand_the_plugin_root() {
     for name in ["check", "install", "upgrade"] {
@@ -108,9 +94,6 @@ fn command_allowed_tools_expand_the_plugin_root() {
     }
 }
 
-/// Claude Code connects a plugin MCP server at session start. The ensure
-/// script installs only when a command asks it to, and its stdout is a path,
-/// not MCP framing. See `plugin/README.md`.
 #[test]
 fn the_plugin_does_not_declare_an_mcp_server() {
     assert!(

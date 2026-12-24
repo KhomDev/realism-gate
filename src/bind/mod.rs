@@ -1,14 +1,3 @@
-//! Binding claims to the PoC evidence that would show them.
-//!
-//! Each claim field has one predicate, built from the parsed PoC and from the
-//! rules that already ran. The predicate table is docs/claims.md; this module
-//! is its implementation, one function per field.
-//!
-//! Nothing here reads the network, reads the chain, or guesses. A field the
-//! tool cannot bind from source is NOT CHECKABLE, and a field whose evidence
-//! is absent is NOT SHOWN. Only evidence that says the opposite of the claim
-//! makes it CONTRADICTED.
-
 pub mod facts;
 
 use crate::cite;
@@ -18,7 +7,6 @@ use crate::engine::{Options, Report};
 use crate::project::Project;
 use facts::TestFacts;
 
-/// The claim fields, in table order.
 pub const FIELDS: &[&str] = &[
     "attacker",
     "impact",
@@ -29,7 +17,6 @@ pub const FIELDS: &[&str] = &[
     "fix",
 ];
 
-/// Binds `claims` to the evidence in `project`.
 pub fn bind(
     project: &Project,
     report: &Report,
@@ -66,9 +53,6 @@ pub fn bind(
     Table::new(loaded.binding, loaded.source.clone(), rows)
 }
 
-/// One row per claim field the block states. An inferred binding gets a row
-/// for every field, because the reader has to see which fields the prose did
-/// not carry.
 fn row_claims(loaded: &claims::Loaded) -> Vec<RowClaim> {
     let stated = loaded.claims.rows();
     if loaded.binding == Binding::Structured {
@@ -89,8 +73,6 @@ fn row_claims(loaded: &claims::Loaded) -> Vec<RowClaim> {
         .collect()
 }
 
-/// The worse of two statuses for the purpose of "does the PoC show this".
-/// A contradiction beats a miss, which beats "cannot tell".
 fn worst(a: Status, b: Status) -> Status {
     fn rank(s: Status) -> u8 {
         match s {
@@ -182,9 +164,6 @@ fn attacker(claims: &claims::Claims, tests: &[TestFacts]) -> (Status, String) {
     }
 }
 
-/// The test that shows most, and the first account other than the test
-/// contract that sends one of its exploit steps. The test contract is the
-/// deployer, not the attacker.
 fn sender_named(tests: &[TestFacts]) -> Option<(&str, &str, Option<&str>)> {
     let best = tests
         .iter()
@@ -198,13 +177,9 @@ fn sender_named(tests: &[TestFacts]) -> Option<(&str, &str, Option<&str>)> {
     ))
 }
 
-/// What kind of evidence an impact needs.
 enum ImpactKind {
-    /// Value has to move, and an assertion has to read it.
     Value,
-    /// A call has to revert, and a sibling test has to show it not reverting.
     Revert,
-    /// The impact text names neither.
     Unknown,
 }
 
@@ -345,7 +320,6 @@ fn impact(claims: &claims::Claims, tests: &[TestFacts]) -> (Status, String) {
     }
 }
 
-/// `vm.expectRevert(X)` -> `vm`, so the evidence reads like the source.
 fn receiver_of(text: &str) -> String {
     text.split('.')
         .next()
@@ -354,9 +328,6 @@ fn receiver_of(text: &str) -> String {
         .to_string()
 }
 
-/// A sibling test in the same suite that performs one of the exploit's calls
-/// and asserts success without expecting a revert. That is the negative
-/// control: without it, a revert shows only that the call reverts.
 fn negative_control<'a>(tests: &'a [TestFacts], exploit: &TestFacts) -> Option<&'a TestFacts> {
     tests.iter().find(|t| {
         t.suite == exploit.suite
@@ -410,7 +381,6 @@ fn asset(claims: &claims::Claims, tests: &[TestFacts], sources: &[&str]) -> (Sta
     )
 }
 
-/// The best equality assertion over every test, and the test it is in.
 fn best_equality<'a>(
     tests: &'a [TestFacts],
     claim: &std::collections::BTreeSet<String>,
@@ -427,9 +397,6 @@ fn best_equality<'a>(
     best.map(|(t, a, _)| (t, a))
 }
 
-/// The words the claim itself uses about the quantity: the amount, the asset
-/// and the impact text. An assertion that names them is better evidence than
-/// one that happens to compare two other values.
 fn claim_words(claims: &claims::Claims) -> std::collections::BTreeSet<String> {
     let mut text = String::new();
     let impact = claims.impact.as_ref().map(|i| i.statement());
@@ -482,17 +449,11 @@ fn amount(claims: &claims::Claims, tests: &[TestFacts]) -> (Status, String) {
     )
 }
 
-/// What a precondition is about, as far as the PoC can show it.
 enum Precondition {
-    /// No role is needed.
     Privilege,
-    /// No oracle, price, fork or chain state is read.
     ChainState,
-    /// Nobody else has to act, in another transaction or in a chosen order.
     Timing,
-    /// The entry point is open to any account.
     PublicEntry,
-    /// The tool has no predicate for it.
     Other,
 }
 

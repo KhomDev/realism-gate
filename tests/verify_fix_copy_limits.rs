@@ -1,7 +1,3 @@
-//! The copy `verify-fix` makes is attacker-controlled. File count, total
-//! bytes and directory depth are capped before forge runs, and a forge stand-in
-//! proves the refusal happens before any process is started.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -29,7 +25,6 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// A forge stand-in that records that it ran and prints one passing test.
 fn fake_forge(dir: &Path) -> (PathBuf, PathBuf) {
     let marker = dir.join("forge-ran.txt");
     #[cfg(unix)]

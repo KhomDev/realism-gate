@@ -1,23 +1,11 @@
-//! Lowers a Rust source file, parsed with `syn`, into the model in
-//! [`rg_ir::solana::ir`].
-//!
-//! `syn` is the parser the Rust ecosystem's procedural macros are built on.
-//! It reads a whole file into a full syntax tree, and with `proc-macro2`'s
-//! span locations every node carries its line, column and byte range, so a
-//! finding points at the exact call and quotes it as written.
-
 use proc_macro2::Span;
 use rg_ir::ir::{Expr, ExprKind, Lit, Pos, Stmt, StmtKind, Unit};
 use rg_ir::solana::ir::{File, Function};
 use syn::parse::ParseStream;
 use syn::spanned::Spanned;
 
-/// Macros that make a test fail outright. Inside `if cond { ... }` they turn
-/// the `if` into an assertion that `cond` does not hold.
 const FAILING_MACROS: &[&str] = &["panic", "unreachable", "todo", "unimplemented"];
 
-/// Parses one Rust source. Never panics on malformed input: a file that does
-/// not parse yields no functions and one entry in [`Unit::errors`].
 pub fn parse_source(path: &str, source: &str) -> Unit {
     // `syn` drops a byte-order mark before parsing; slice the same text so
     // byte ranges line up.
@@ -57,13 +45,9 @@ pub fn parse_source(path: &str, source: &str) -> Unit {
 
 struct Lower<'s> {
     src: &'s str,
-    /// A `fn main` in this file is a PoC binary rather than a program entry
-    /// point: the path says tests/examples/pocs, or the source builds a PoC
-    /// framework environment.
     poc_main: bool,
 }
 
-/// Whether `fn main` in this file should be read as one PoC test.
 fn poc_main(path: &str, src: &str) -> bool {
     let lower = path.to_ascii_lowercase().replace('\\', "/");
     let path_hit = [
@@ -93,8 +77,6 @@ fn poc_main(path: &str, src: &str) -> bool {
     path_hit || src_hit
 }
 
-/// Whether a file that failed to parse as Rust is TypeScript or JavaScript: a
-/// line opens with an ES import, a `require`, or a mocha call.
 fn looks_like_script(text: &str) -> bool {
     text.lines().map(str::trim_start).any(|l| {
         (l.starts_with("import ") && (l.contains(" from ") || l.contains('"') || l.contains('\'')))
@@ -112,12 +94,6 @@ fn looks_like_script(text: &str) -> bool {
     })
 }
 
-/// One note per item-level macro whose tokens hold a test attribute
-/// (`#[test]`, `#[tokio::test]`, `#[rstest]`, `#[test_case]`): the tests it
-/// generates exist only after macro expansion, which a syntax tree does not
-/// have, so they are not read. The note names the macro, so a file that has
-/// no other test is reported as unreadable with its reason rather than as an
-/// empty file. Inline modules are searched too.
 fn macro_test_notes(items: &[syn::Item]) -> Vec<String> {
     let mut out = Vec::new();
     for item in items {
@@ -146,7 +122,6 @@ fn macro_test_notes(items: &[syn::Item]) -> Vec<String> {
     out
 }
 
-/// Whether a token stream holds `#[..test..]` at any depth.
 fn tokens_hold_test_attr(tokens: proc_macro2::TokenStream) -> bool {
     use proc_macro2::{Delimiter, TokenTree};
     let trees: Vec<TokenTree> = tokens.into_iter().collect();
@@ -165,8 +140,6 @@ fn tokens_hold_test_attr(tokens: proc_macro2::TokenStream) -> bool {
     })
 }
 
-/// An expression that stands for nothing: the value of a loop, a `return`, or
-/// a block without a tail.
 fn nothing(pos: Pos) -> Expr {
     Expr {
         kind: ExprKind::Other(Vec::new()),
@@ -198,9 +171,6 @@ fn has_attr(attrs: &[syn::Attribute], pred: impl Fn(&str) -> bool) -> bool {
     attrs.iter().any(|a| pred(&last_segment(a.path())))
 }
 
-/// Comma- or semicolon-separated expressions, as far as they parse. The rest
-/// of a macro body that is not an expression list (`matches!` patterns,
-/// custom syntax) is skipped rather than failing the file.
 fn macro_args(input: ParseStream<'_>) -> syn::Result<Vec<syn::Expr>> {
     let mut out = Vec::new();
     while !input.is_empty() {
@@ -222,7 +192,6 @@ fn macro_args(input: ParseStream<'_>) -> syn::Result<Vec<syn::Expr>> {
     Ok(out)
 }
 
-/// Whether running this block always fails the test.
 fn block_fails(block: &syn::Block) -> bool {
     block.stmts.iter().any(|s| {
         let mac = match s {
@@ -250,7 +219,6 @@ impl Lower<'_> {
             .to_string()
     }
 
-    /// The source from the start of `first` to the end of `last`.
     fn text_between(&self, first: Span, last: Span) -> String {
         let (a, b) = (first.byte_range(), last.byte_range());
         self.src.get(a.start..b.end).unwrap_or_default().to_string()
@@ -392,7 +360,6 @@ impl Lower<'_> {
         }
     }
 
-    /// The names a pattern binds, each with the type written next to it.
     fn pattern(&self, pat: &syn::Pat, ty: &str, out: &mut Vec<(String, String)>) {
         match pat {
             syn::Pat::Ident(id) => {
@@ -412,9 +379,6 @@ impl Lower<'_> {
         }
     }
 
-    /// Lowers an expression. Statements nested inside it (the bodies of
-    /// blocks, branches, loops and closures) are appended to `pre`, so they
-    /// run before the statement that holds the expression.
     fn expr(&self, e: &syn::Expr, pre: &mut Vec<Stmt>) -> Expr {
         let span = e.span();
         let pos = self.pos(span);
@@ -605,8 +569,6 @@ impl Lower<'_> {
         }
     }
 
-    /// A macro call: the callee is `name!`, the arguments are its
-    /// comma-separated expressions.
     fn mac(&self, m: &syn::Macro, span: Span) -> Expr {
         let name = format!("{}!", last_segment(&m.path));
         let parsed = m.parse_body_with(macro_args).unwrap_or_default();
@@ -646,7 +608,6 @@ impl Lower<'_> {
         }
     }
 
-    /// The statements of a block, inline; the value is its tail expression.
     fn inline_block(&self, block: &syn::Block, pre: &mut Vec<Stmt>, pos: Pos) -> Expr {
         let Some((last, init)) = block.stmts.split_last() else {
             return nothing(pos);
@@ -669,7 +630,6 @@ impl Lower<'_> {
         }
     }
 
-    /// The condition of an `if` or `while`: an expression, or `let PAT = x`.
     fn condition(&self, cond: &syn::Expr, pre: &mut Vec<Stmt>) {
         match cond {
             syn::Expr::Let(l) => self.let_condition(l, pre),

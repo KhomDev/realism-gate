@@ -1,5 +1,3 @@
-//! The program model reads only inside the target it is given.
-
 use rg_program::{ProgramModel, TargetRoot};
 use std::path::{Path, PathBuf};
 

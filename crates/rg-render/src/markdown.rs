@@ -1,12 +1,7 @@
-//! Markdown, for a CI job summary or a pull-request comment. Like the text
-//! format it is for people and may change between releases; parse the JSON.
-
 use super::{TOOL, VERSION, rule_url, sanitize};
 use crate::engine::Report;
 use crate::finding::{Finding, Severity};
 
-/// More rows than this and the table is cut, with a count of the rest. A
-/// GitHub comment holds 65,536 characters.
 const MAX_ROWS: usize = 50;
 
 fn cell(text: &str) -> String {

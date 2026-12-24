@@ -1,5 +1,3 @@
-//! SARIF 2.1.0, for GitHub code scanning and any other SARIF consumer.
-
 use super::{REPOSITORY, TOOL, VERSION, rule_url};
 use crate::engine::Report;
 use crate::rules::RULES;

@@ -1,5 +1,3 @@
-//! RG20 reads a target checkout at one commit. The working tree is not trusted.
-
 use realism_gate::cite;
 use realism_gate::engine::{Options, analyze};
 use realism_gate::project::{Project, discover};

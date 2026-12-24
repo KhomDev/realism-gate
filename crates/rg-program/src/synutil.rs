@@ -1,21 +1,9 @@
-//! Reading spans out of Rust source parsed with `syn`.
-//!
-//! `syn` borrows its tokens from `proc-macro2`, whose spans report a 1-based
-//! line and a 0-based column in UTF-8 characters once the `span-locations`
-//! feature is on. The workspace enables it. A span's text is cut back out of
-//! the original source by those coordinates: the model reports the line and
-//! column *and* the text at them, and does not depend on any pretty-printer.
-
 use crate::Span;
 use proc_macro2::Span as PmSpan;
 use syn::spanned::Spanned;
 
-/// The longest text a [`Span`] keeps. A whole instruction body would bloat the
-/// serialised model; the coordinates point at the rest.
 const MAX_SPAN_TEXT: usize = 160;
 
-/// One source file with its line starts, so a `syn` span can be turned into a
-/// line, a column and the exact text without rescanning the file per span.
 pub(crate) struct SourceIndex<'a> {
     source: &'a str,
     line_starts: Vec<usize>,
@@ -35,7 +23,6 @@ impl<'a> SourceIndex<'a> {
         }
     }
 
-    /// The model's [`Span`] for a `syn`/`proc-macro2` span.
     pub(crate) fn span(&self, file: &str, span: PmSpan) -> Span {
         let start = span.start();
         let end = span.end();
@@ -47,12 +34,10 @@ impl<'a> SourceIndex<'a> {
         }
     }
 
-    /// The span of any `syn` node.
     pub(crate) fn spanned<T: Spanned>(&self, file: &str, node: &T) -> Span {
         self.span(file, node.span())
     }
 
-    /// The exact source text of a `syn` span.
     pub(crate) fn text(&self, span: PmSpan) -> String {
         let start = span.start();
         let end = span.end();
@@ -79,8 +64,6 @@ impl<'a> SourceIndex<'a> {
         self.source.get(start..end).unwrap_or_default().to_string()
     }
 
-    /// The byte offset of the 0-based character `column` of the 1-based
-    /// `line`.
     fn byte_at(&self, line: usize, column: usize) -> Option<usize> {
         let start = *self.line_starts.get(line.checked_sub(1)?)?;
         let line_text = &self.source[start..];
@@ -94,8 +77,6 @@ impl<'a> SourceIndex<'a> {
     }
 }
 
-/// Collapses runs of whitespace to one space and caps the length, so a span's
-/// text stays on one line in the serialised model.
 pub(crate) fn short(text: &str) -> String {
     let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if one_line.chars().count() <= MAX_SPAN_TEXT {
@@ -110,8 +91,6 @@ fn saturating_u32(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }
 
-/// Whether `name` appears in `text` as a whole identifier: not as part of a
-/// longer identifier. `user` matches `user.key()` and `&user`, not `user_data`.
 pub(crate) fn mentions_ident(text: &str, name: &str) -> bool {
     if name.is_empty() {
         return false;

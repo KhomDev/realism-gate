@@ -1,8 +1,3 @@
-//! Enough of a Move reader to find tests and the calls inside them.
-//!
-//! Comments and strings are skipped. Braces and parentheses are matched.
-//! Anything else is left as text, which is all the rules look at.
-
 use super::{Call, File, TestFn};
 use crate::ir::Pos;
 
@@ -201,7 +196,6 @@ impl<'a> Scan<'a> {
         out
     }
 
-    /// `#[ ... ]`, with nested brackets. Returned without the leading `#`.
     fn read_attribute(&mut self) -> String {
         let start = self.i;
         self.bump(); // #
@@ -243,8 +237,6 @@ impl<'a> Scan<'a> {
         self.src[start..self.i].to_string()
     }
 
-    /// A test function, or `None` for an ordinary one. The body is consumed
-    /// either way, so the outer scan does not see it twice.
     fn read_fun(&mut self, attrs: &[String]) -> Option<TestFn> {
         let is_test = attrs.iter().any(|a| {
             let t = a.trim_start_matches('#').trim();
@@ -373,10 +365,6 @@ fn split_top(text: &str, sep: char) -> Vec<&str> {
     out
 }
 
-/// Calls in a function body. Line numbers are relative to the `fun` line,
-/// which is close enough: the body scanner counts newlines from the start of
-/// the body, and the caller passes the line of `fun`. The body's first line
-/// is usually the line after `fun ... {`, so counts start at `fun_line`.
 fn calls_in(body: &str, fun_line: u32) -> Vec<Call> {
     let mut scan = Scan::new(body);
     // The `{` was on the `fun` line or the next one. Count newlines so a call

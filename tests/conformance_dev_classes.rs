@@ -1,21 +1,3 @@
-//! RG-A6: the still-unreadable DEV classes, one must-read fixture and one
-//! twin per class, named after the class. Fixtures are synthetic
-//! (`tests/fixtures/conformance/dev_classes/<class>/`); none is third-party
-//! text.
-//!
-//! - `ts_import_less_it_block`: the file-level Solana import gate rejected an
-//!   `it()` block pasted with no imports (and bare statements whose text
-//!   contains `it(`, as `deposit(` does).
-//! - `ts_indirect_anchor_import`: the test imports Anchor through its own
-//!   `./utils`, so the gate saw no Solana import.
-//! - `ts_fragment_parse_failure`: fragments that elide code with `...` or are
-//!   pasted as a diff did not parse.
-//! - `rust_mollusk_main`: a Mollusk PoC binary's `fn main` at `src/main.rs`.
-//! - `rust_macro_generated_tests`: tests that exist only after a macro
-//!   expands stay unreadable, and the report says why.
-//! - `mixed_language`: a test saved under the other language's extension
-//!   stays unreadable, and the report names the language.
-
 use realism_gate::engine::{Options, Report, analyze};
 use realism_gate::project::Project;
 use std::path::{Path, PathBuf};
@@ -30,7 +12,6 @@ fn read(rel: &str) -> String {
     std::fs::read_to_string(root().join(DIR).join(rel)).expect("fixture exists")
 }
 
-/// Reads the fixtures as one project, displayed under their class directory.
 fn project(rels: &[&str]) -> Project {
     let sources: Vec<(String, String)> = rels
         .iter()
@@ -167,8 +148,6 @@ fn ts_fragment_broken_otherwise_reports_its_error() {
     );
 }
 
-/// The repair blanks bytes, so a finding in a repaired fragment points at the
-/// same line and column as in the original text.
 #[test]
 fn a_repaired_fragment_keeps_every_position() {
     let rel = "ts_fragment_parse_failure/read_elided.ts";
@@ -249,7 +228,6 @@ fn rust_test_written_out_is_read() {
     assert_readable(&["rust_macro_generated_tests/read_written_out.rs"]);
 }
 
-/// The CLI says why nothing was checked.
 #[test]
 fn the_cli_reports_the_macro_reason() {
     let dir = root().join(DIR).join("rust_macro_generated_tests");

@@ -1,29 +1,3 @@
-//! `--changed-since REF`: the files that differ from a git revision.
-//!
-//! The working tree is compared with `REF` (committed, staged and unstaged
-//! changes alike), plus untracked files git does not ignore. Deleted files are
-//! left out. Paths are relative to the working directory, with forward
-//! slashes, so they compare equal to the paths in the report.
-//!
-//! This runs the local `git` binary. It reads the repository; it never
-//! fetches. In CI the base revision must already be in the clone.
-//!
-//! The repository is untrusted. Its own config can name programs git runs
-//! when it reads the worktree: `core.fsmonitor` on an index refresh, and a
-//! clean filter, selected by `.gitattributes` *or* `.git/info/attributes`,
-//! when it compares a file with a commit. So git is never asked to compare
-//! the worktree. It lists the blob ids at `REF` (`ls-tree`, which reads
-//! objects only) and the candidate paths (`ls-files`), and it hashes the
-//! current files with `hash-object --no-filters`, which applies no filter.
-//! The ids are compared here. Every call goes through `crate::git`, which
-//! also turns `core.fsmonitor` off. `tests/security.rs` plants each program
-//! and asserts that none runs.
-//!
-//! Without filters a file is hashed as its raw bytes, so a file that differs
-//! from `REF` only in line endings is listed. That is the safe direction: it is
-//! checked, not missed. A symbolic link or other non-regular file in the
-//! worktree is listed without being read.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::Path;
@@ -113,7 +87,6 @@ pub fn files(git_ref: &str, cwd: &Path) -> Result<BTreeSet<String>, String> {
     Ok(changed)
 }
 
-/// `git hash-object --no-filters --stdin-paths`: one id per path, in order.
 fn hash_without_filters(cwd: &Path, paths: &[String]) -> Result<Vec<String>, String> {
     if paths.is_empty() {
         return Ok(Vec::new());

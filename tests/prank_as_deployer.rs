@@ -1,6 +1,3 @@
-//! An exploit that pranks the address that deployed the target acts with the
-//! deployer's rights, whatever the variable is called.
-
 use realism_gate::engine::{Options, analyze};
 use realism_gate::project::Project;
 
@@ -13,8 +10,6 @@ contract Vault {
 }
 "#;
 
-/// The RG02 messages for a test with this `setUp` and exploit body, when the
-/// target is declared in the test's file and when it is imported.
 fn both(set_up: &str, exploit: &str) -> [Vec<String>; 2] {
     let test = format!(
         r#"contract PocTest is Test {{
@@ -90,7 +85,6 @@ fn an_ordinary_call_as_the_deployer_is_not() {
     }
 }
 
-/// The attacker's own contract: whoever deployed it may call it.
 #[test]
 fn a_gated_call_on_the_authors_own_helper_is_not() {
     let src = r#"pragma solidity ^0.8.20;

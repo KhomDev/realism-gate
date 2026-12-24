@@ -1,18 +1,3 @@
-//! The workspace split must not change a byte of machine-readable output.
-//!
-//! `tests/golden/manifest.json` was produced by `tests/golden/generate.py`
-//! from the pre-split binary at commit 45ca25a, over every committed fixture:
-//! each fixture directory with `--format json` and `--format sarif`, each
-//! source file with `--format json`, the declaration and inline-allow
-//! variants, and the catalog commands. This test re-runs every case with the
-//! binary under test and compares stdout bytes (by SHA-256), the byte count,
-//! and the exit code.
-//!
-//! stderr is compared only when the recorded case says so: a refused in-repo
-//! `--declaration` names the checkout directory, which is machine-specific.
-//! JSON stdout never embeds an absolute path; the generator refuses to write a
-//! manifest if one does.
-
 use serde::Deserialize;
 use std::path::PathBuf;
 use std::process::Command;
@@ -35,10 +20,6 @@ struct Case {
     compare_stderr: bool,
 }
 
-/// The output embeds the tool version (JSON `version`, SARIF `driver.version`),
-/// so a release bump would change every hash without changing behaviour. Put
-/// the version the manifest was recorded at back in place of the running one;
-/// every other byte is still compared.
 fn as_recorded_version(stdout: Vec<u8>, recorded: &str) -> Vec<u8> {
     let running = env!("CARGO_PKG_VERSION");
     if running == recorded {

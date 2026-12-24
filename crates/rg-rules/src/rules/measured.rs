@@ -1,22 +1,3 @@
-//! Measured precision, and the severity each rule ships at, from the committed
-//! `data/measured.json`.
-//!
-//! The data file holds one cell per rule and language. A cell lifts its rule's
-//! severity only when it is measured **and** marked `"fresh": true`: labels
-//! from a sealed slice opened once by the frozen binary under test. An
-//! in-sample or DEV cell, or a cell without the `fresh` field, is kept as
-//! history and printed by `rules` and `explain`, but it never lifts a rule.
-//!
-//! The shipped severity is derived at **build time**: `build.rs` applies the
-//! floor in [`floor`] to every cell and writes the table this module includes.
-//! A finding ships at the lower of the severity its rule's code raised and the
-//! level the floor allows for the finding's language. Replacing the cells is a
-//! data change; the next build re-derives the table.
-//!
-//! Each finding also carries its rule's **fresh** record for its language
-//! ([`record`]): fresh k/n with a Wilson 95% interval, a count only when
-//! n < 5, or `unmeasured`.
-
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
@@ -28,15 +9,12 @@ use crate::rules::{Lang, RuleInfo};
 #[path = "measured/floor.rs"]
 pub mod floor;
 
-/// The committed data file, embedded so a packaged `rg-rules` builds without
-/// the evaluation tree. The evidence card hashes these bytes.
 pub const DATA: &str = include_str!("../../data/measured.json");
 
 mod derived {
     include!(concat!(env!("OUT_DIR"), "/derived_severity.rs"));
 }
 
-/// Every language a cell can be keyed by, in output order.
 pub const LANGUAGES: [&str; 5] = ["solidity", "rust", "typescript", "javascript", "move"];
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -65,20 +43,15 @@ pub struct Cell {
     pub split: Option<String>,
     #[serde(default)]
     pub population: Option<String>,
-    /// Fewer than five labels: print the count, never a percentage.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub count_only: bool,
-    /// Out-of-sample for the binary under test. Absent means not fresh, so a
-    /// data file written before this field existed lifts nothing.
     #[serde(default)]
     pub fresh: bool,
-    /// Why the cell is or is not fresh.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fresh_reason: Option<String>,
 }
 
 impl Cell {
-    /// Measured and fresh: the only kind of cell the floor reads.
     pub fn is_fresh_measurement(&self) -> bool {
         self.status == "measured" && self.fresh
     }
@@ -103,8 +76,6 @@ fn severity_of(level: floor::Level) -> Severity {
     }
 }
 
-/// The severity the floor allows for `rule` in `lang`, from the table
-/// `build.rs` derived. A rule or language with no cell derives `note`.
 pub fn derived(rule: &str, lang: &str) -> Severity {
     derived::DERIVED
         .iter()
@@ -112,7 +83,6 @@ pub fn derived(rule: &str, lang: &str) -> Severity {
         .map_or(Severity::Note, |(_, _, level)| severity_of(*level))
 }
 
-/// Every row of the build-time table: (rule, language, severity).
 pub fn derived_table() -> Vec<(&'static str, &'static str, Severity)> {
     derived::DERIVED
         .iter()
@@ -120,11 +90,8 @@ pub fn derived_table() -> Vec<(&'static str, &'static str, Severity)> {
         .collect()
 }
 
-/// A severity table derived from a data file at run time by the same floor,
-/// for tests that need cells other than the committed ones.
 pub type Table = BTreeMap<(String, String), Severity>;
 
-/// Derives a [`Table`] from the text of a measurement file.
 pub fn derive(json: &str) -> Result<Table, String> {
     let doc: Doc = serde_json::from_str(json).map_err(|e| e.to_string())?;
     let mut table = Table::new();
@@ -137,18 +104,14 @@ pub fn derive(json: &str) -> Result<Table, String> {
     Ok(table)
 }
 
-/// The shipped severity: the lower of what the rule raised and the cap.
 pub fn capped(emitted: Severity, cap: Severity) -> Severity {
     emitted.min(cap)
 }
 
-/// The severity a finding of `rule` in `lang` ships at, by the build-time
-/// table.
 pub fn shipped(rule: &str, lang: &str, emitted: Severity) -> Severity {
     capped(emitted, derived(rule, lang))
 }
 
-/// [`shipped`] against a run-time [`Table`].
 pub fn shipped_in(table: &Table, rule: &str, lang: &str, emitted: Severity) -> Severity {
     let cap = table
         .get(&(rule.to_string(), lang.to_string()))
@@ -169,10 +132,6 @@ fn is_javascript(file: &str) -> bool {
     )
 }
 
-/// The measurement key of a finding the engine raised in `lang` on `file`.
-/// The engine reads JavaScript and TypeScript into one model, so a
-/// TypeScript-model finding on a `.js`/`.jsx`/`.mjs`/`.cjs` file is keyed
-/// `javascript`.
 pub fn lang_key(lang: Lang, file: &str) -> &'static str {
     match lang {
         Lang::Solidity => "solidity",
@@ -183,10 +142,6 @@ pub fn lang_key(lang: Lang, file: &str) -> &'static str {
     }
 }
 
-/// The measurement key of a finding from its file alone, for renderers that
-/// see only the report. It agrees with [`lang_key`] for every file the
-/// engine reads by extension; a finding on the declaration or on any other
-/// file is a Solidity-model finding, as the engine files it.
 pub fn lang_of_path(file: &str) -> &'static str {
     match extension(file).to_ascii_lowercase().as_str() {
         "rs" => "rust",
@@ -197,29 +152,21 @@ pub fn lang_of_path(file: &str) -> &'static str {
     }
 }
 
-/// A rule's fresh record for one language, as a finding prints it.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Record {
     pub language: &'static str,
-    /// `fresh` when a fresh measured cell exists, else `unmeasured`.
     pub status: &'static str,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub tp: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub n: Option<u32>,
-    /// Wilson 95% interval, four decimals; absent for a count-only cell.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub wilson95: Option<[f64; 2]>,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub count_only: bool,
-    /// The severity the floor allows this rule in this language.
     pub floor: Severity,
-    /// On a finding: the level the rule's code raised, before the floor and
-    /// any `--severity` override. Shown next to `shipped` so a lowered level
-    /// stays visible.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub raised: Option<Severity>,
-    /// On a finding: the level it ships at.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub shipped: Option<Severity>,
 }
@@ -228,7 +175,6 @@ fn round4(x: f64) -> f64 {
     (x * 10_000.0).round() / 10_000.0
 }
 
-/// The record a cell gives, with `floor` the allowed severity.
 pub fn record_of(lang: &'static str, c: Option<&Cell>, floor: Severity) -> Record {
     match c {
         Some(c) if c.is_fresh_measurement() => {
@@ -261,15 +207,11 @@ pub fn record_of(lang: &'static str, c: Option<&Cell>, floor: Severity) -> Recor
     }
 }
 
-/// The committed fresh record of `rule` in `lang`.
 pub fn record(rule: &str, lang: &'static str) -> Record {
     record_of(lang, cell(rule, lang), derived(rule, lang))
 }
 
 impl Record {
-    /// One line: `fresh 14/16 [64.0-96.5]`, `fresh 3/4 (n<5, count only)` or
-    /// `not yet measured on fresh data`, then the floor, then (on a finding)
-    /// the raised and shipped levels.
     pub fn text(&self) -> String {
         let body = match (self.status, self.tp, self.n, self.wilson95) {
             ("fresh", Some(tp), Some(n), Some([lo, hi])) => {
@@ -294,7 +236,6 @@ impl Record {
     }
 }
 
-/// The languages a rule applies to, in output order.
 pub fn languages(r: &RuleInfo) -> Vec<&'static str> {
     if matches!(r.solana, super::SolanaNotes::Declaration) {
         return LANGUAGES.to_vec();
@@ -309,7 +250,6 @@ pub fn languages(r: &RuleInfo) -> Vec<&'static str> {
     langs
 }
 
-/// A compact one-line cell, used by `rules` and `explain`.
 pub fn format_cell(c: &Cell, with_reason: bool) -> String {
     if c.status != "measured" {
         if with_reason {
@@ -351,7 +291,6 @@ pub fn format_cell(c: &Cell, with_reason: bool) -> String {
     )
 }
 
-/// One line listing every applicable language.
 pub fn line(r: &RuleInfo, with_reason: bool) -> String {
     languages(r)
         .into_iter()
@@ -363,8 +302,6 @@ pub fn line(r: &RuleInfo, with_reason: bool) -> String {
         .join("; ")
 }
 
-/// The shipped severity per applicable language, in one line:
-/// `solidity note · rust note · …`.
 pub fn shipped_line(r: &RuleInfo) -> String {
     languages(r)
         .into_iter()
@@ -382,9 +319,6 @@ pub fn shipped_line(r: &RuleInfo) -> String {
 mod tests {
     use super::*;
 
-    /// The crate embeds its own copy so a packaged `rg-rules` builds without
-    /// the evaluation tree. Every number in it must be the committed
-    /// evaluation table's; only the additive freshness fields may differ.
     #[test]
     fn the_embedded_numbers_are_the_committed_eval_table() {
         let strip = |text: &str| -> serde_json::Value {

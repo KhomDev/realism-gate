@@ -1,23 +1,4 @@
 #!/usr/bin/env python3
-"""Repository hygiene checks for realism-gate. Standard library only.
-
-  A. HOST PATHS        No tracked file may contain an absolute home-directory
-                       path (C:/Users/<name>, /Users/<name>, /home/<name>).
-                       Fixtures, docs and examples are read by strangers.
-
-  B. PRIVATE STRINGS   No tracked file may contain a private-workspace marker.
-                       The markers are assembled from fragments below so this
-                       file does not contain the literals it forbids.
-
-  C. NO TARGETS        Fixtures, examples and rule docs name no bug-bounty
-                       platform. They are synthetic by design.
-
-  D. ENCODING          No tracked text file may carry a mojibake sequence (a
-                       UTF-8 character re-saved through cp1252).
-
-Exit code 0 = clean, 1 = at least one violation, 2 = the check could not run.
-"""
-
 from __future__ import annotations
 
 import re

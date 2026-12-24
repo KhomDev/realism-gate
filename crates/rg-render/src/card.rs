@@ -1,11 +1,3 @@
-//! The evidence card: a small, reproducible summary a hunter attaches to a
-//! submission.
-//!
-//! The card names what was checked and hashes it. It is signed by nothing: the
-//! point is that any reader can re-run one command and get the same table, and
-//! can hash the same files to see they did not change. See
-//! docs/evidence-card.md.
-
 use super::sha256;
 use super::{TOOL, VERSION, sanitize};
 use crate::claims::{Loaded, Table};
@@ -13,25 +5,18 @@ use crate::project::Project;
 use crate::rules::RULES;
 use serde::Serialize;
 
-/// The card's JSON schema id.
 pub const SCHEMA: &str = "realism-gate.card/v1";
 
-/// Everything a card states, gathered by the caller.
 pub struct Input<'a> {
     pub project: &'a Project,
     pub table: &'a Table,
     pub claims: &'a Loaded,
-    /// The report's own text, when `--report` was given.
     pub report_text: Option<&'a str>,
     pub report_path: Option<&'a str>,
     pub target_commit: Option<&'a str>,
-    /// The command a reader can run to reproduce the table.
     pub rerun: String,
 }
 
-/// The hash of the rule set: every rule id, slug and severity in one line, in
-/// catalog order. Changing a rule's meaning, its slug or its severity changes
-/// the hash; a purely internal refactor does not.
 pub fn rule_set_hash() -> String {
     let mut text = String::new();
     for rule in RULES {
@@ -45,15 +30,10 @@ pub fn rule_set_hash() -> String {
     sha256::hex(text.as_bytes())
 }
 
-/// The hash of the embedded `measured.json`, from which the shipped
-/// severities are derived at build time. The rule-set hash names each rule's
-/// catalog severity; this one pins the data that caps it.
 pub fn measured_hash() -> String {
     sha256::hex(crate::rules::measured::DATA.as_bytes())
 }
 
-/// The hash of the PoC the run read: every file's display path and source, in
-/// load order. A moved file or a changed byte changes the hash.
 pub fn poc_hash(project: &Project) -> String {
     let mut bytes = Vec::new();
     for unit in &project.units {
@@ -65,14 +45,12 @@ pub fn poc_hash(project: &Project) -> String {
     sha256::hex(&bytes)
 }
 
-/// The fields the JSON twin publishes.
 #[derive(Debug, Serialize)]
 struct Json<'a> {
     schema: &'static str,
     tool: &'static str,
     version: &'static str,
     rule_set_sha256: String,
-    /// Added within card/v1: the measurement data the severities come from.
     measured_sha256: String,
     poc_sha256: String,
     report_sha256: Option<String>,
@@ -88,7 +66,6 @@ struct Json<'a> {
 const SIGNED_BY: &str =
     "nothing: every field is a hash of a file named here, or a value the rerun command reproduces";
 
-/// The JSON twin of the card.
 pub fn json(input: &Input<'_>) -> String {
     let doc = Json {
         schema: SCHEMA,
@@ -117,7 +94,6 @@ pub fn json(input: &Input<'_>) -> String {
     out
 }
 
-/// The Markdown card.
 pub fn markdown(input: &Input<'_>) -> String {
     let poc = poc_hash(input.project);
     let rules = rule_set_hash();
@@ -189,8 +165,6 @@ pub fn markdown(input: &Input<'_>) -> String {
     out
 }
 
-/// The first 16 hex characters of a digest, for a table cell. The full hash is
-/// in the JSON twin.
 fn short(hash: &str) -> &str {
     &hash[..16.min(hash.len())]
 }

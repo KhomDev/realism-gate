@@ -1,7 +1,3 @@
-//! A PoC may declare the contract under test in the test's own file. The
-//! rules must read it as they read an imported one, and must still leave the
-//! author's own exploit helpers, mocks and receivers alone.
-
 use realism_gate::engine::{Options, analyze};
 use realism_gate::project::Project;
 
@@ -19,7 +15,6 @@ contract Vault {
 }
 "#;
 
-/// Every active finding, as (rule, message), for one test file.
 fn check(sources: &[(&str, &str)]) -> Vec<(String, String)> {
     let project = Project::from_sources(sources);
     let report = analyze(&project, None, &Options::default());
@@ -30,7 +25,6 @@ fn check(sources: &[(&str, &str)]) -> Vec<(String, String)> {
         .collect()
 }
 
-/// The test file with `contracts` declared in it.
 fn single(contracts: &str, body: &str) -> Vec<(String, String)> {
     let src = format!(
         "pragma solidity ^0.8.20;\nimport \"forge-std/Test.sol\";\n{contracts}\ncontract PocTest is Test {{\n{body}\n}}\n"
@@ -38,7 +32,6 @@ fn single(contracts: &str, body: &str) -> Vec<(String, String)> {
     check(&[("test/Poc.t.sol", &src)])
 }
 
-/// The same test with `contracts` imported from src/.
 fn imported(contracts: &str, body: &str) -> Vec<(String, String)> {
     let src = format!(
         "pragma solidity ^0.8.20;\nimport \"forge-std/Test.sol\";\nimport \"../src/Vault.sol\";\ncontract PocTest is Test {{\n{body}\n}}\n"
@@ -103,8 +96,6 @@ fn a_rewritten_owner_slot_is_caught_in_both_layouts() {
     assert_eq!(rules(&one), rules(&two), "{one:?}");
 }
 
-/// A target with no ledger and no owner check is still what the exploit acts
-/// against.
 #[test]
 fn a_target_without_a_ledger_is_caught() {
     let game = "contract Game { uint256 public pot; function win(address to) external { pot = 0; payable(to).transfer(address(this).balance); } }";
@@ -125,7 +116,6 @@ fn a_target_without_a_ledger_is_caught() {
     assert!(message(&found, "RG06").contains("the exploit calls `g.win`"));
 }
 
-/// The vault can also reach its variable through a deploy helper.
 #[test]
 fn a_target_deployed_through_a_function_is_caught() {
     let body = DEAL_FAKE.replace("v = new Vault();", "v = _deploy();")
@@ -134,7 +124,6 @@ fn a_target_deployed_through_a_function_is_caught() {
     assert!(rules(&one).contains(&"RG06"), "{one:?}");
 }
 
-/// A neutrally named attack contract: only its code says what it is.
 const REENTER: &str = r#"
 contract Loop {
   Vault target;
@@ -172,7 +161,6 @@ fn an_honest_reentrancy_with_both_contracts_in_the_file_is_clean() {
     assert_eq!(rules(&found), Vec::<&str>::new(), "{found:?}");
 }
 
-/// The same helper without a callback: it acts on the vault it is handed.
 #[test]
 fn funding_a_helper_that_calls_the_target_is_clean() {
     let puller = r#"
@@ -189,8 +177,6 @@ contract Puller {
     assert_eq!(rules(&found), Vec::<&str>::new(), "{found:?}");
 }
 
-/// Of two contracts in the file only the target is reported, whichever one
-/// the cheat hits.
 #[test]
 fn only_the_target_of_two_contracts_is_reported() {
     let body = HONEST.replace(
@@ -234,8 +220,6 @@ contract Wallet { receive() external payable {} }
     assert_eq!(rules(&found), Vec::<&str>::new(), "{found:?}");
 }
 
-/// It calls into the vault it is handed, like an attack contract, and checks
-/// its caller, like a protocol contract. The finding must say so.
 #[test]
 fn ambiguous_evidence_is_a_finding_that_says_so() {
     let manager = r#"
@@ -264,7 +248,6 @@ contract Manager {
     assert!(m.contains("msg.sender==owner"), "{m}");
 }
 
-/// Calling the vault a helper in its name does not make it one.
 #[test]
 fn a_ledger_named_helper_is_still_the_target() {
     let found = single(
@@ -274,9 +257,6 @@ fn a_ledger_named_helper_is_still_the_target() {
     assert!(rules(&found).contains(&"RG06"), "{found:?}");
 }
 
-/// Two shapes from public reproductions: a helper whose type name starts in
-/// lower case and that acts on a fork address, and one that is handed the fork
-/// address through a variable.
 #[test]
 fn a_helper_that_acts_on_a_fork_address_is_clean() {
     let helpers = r#"
@@ -307,8 +287,6 @@ contract Buyer {
     assert_eq!(rules(&found), Vec::<&str>::new(), "{found:?}");
 }
 
-/// Being called by the exploit is weak evidence when the exploit also acts on
-/// something else.
 #[test]
 fn a_called_contract_beside_another_target_is_uncertain() {
     let found = single(
@@ -330,8 +308,6 @@ fn a_called_contract_beside_another_target_is_uncertain() {
     );
 }
 
-/// A target with neither a ledger nor an owner check, and its test. `extra`
-/// runs before the call that wins, `setup` in setUp.
 fn game(contracts: &str, setup: &str, extra: &str) -> Vec<(String, String)> {
     single(
         &format!(
@@ -353,8 +329,6 @@ fn game(contracts: &str, setup: &str, extra: &str) -> Vec<(String, String)> {
     )
 }
 
-/// The reason names a call that changes state during the exploit, not one from
-/// setUp and not a read.
 #[test]
 fn the_reason_names_the_exploits_own_call() {
     let found = game("", "", "uint256 p = g.pot(); p;");
@@ -363,7 +337,6 @@ fn the_reason_names_the_exploits_own_call() {
     assert!(!m.contains("uncertain"), "{m}");
 }
 
-/// Moving a token or setting a mock is not acting on another target.
 #[test]
 fn a_token_or_a_mock_is_not_a_second_target() {
     let others = "contract MockFeed { uint256 p; function set(uint256 x) external { p = x; } }\ninterface IERC20 { function approve(address, uint256) external; }";
@@ -393,7 +366,6 @@ fn being_handed_to_a_contract_that_acts_on_it_marks_the_target() {
     assert!(m.contains("the exploit calls `g.win`"), "{m}");
 }
 
-/// Who deployed the vault is evidence too.
 #[test]
 fn a_vault_the_attacker_deploys_is_uncertain() {
     for switch in ["prank", "startPrank", "broadcast", "startBroadcast"] {
@@ -410,8 +382,6 @@ fn a_vault_the_attacker_deploys_is_uncertain() {
     }
 }
 
-/// `Router` calls into the vault, as an attack contract does. It is part of the
-/// protocol when the test wires it into another contract.
 #[test]
 fn a_contract_wired_into_another_is_uncertain_and_a_lone_one_is_clean() {
     let contracts = |pool: &str| {
@@ -460,7 +430,6 @@ fn a_contract_wired_into_another_is_uncertain_and_a_lone_one_is_clean() {
     }
 }
 
-/// An attack contract handed to a second one is still an attack contract.
 #[test]
 fn chained_exploit_helpers_are_clean() {
     let chain = r#"
@@ -485,8 +454,6 @@ contract Second { First t; constructor(First x) { t = x; } function go() externa
     assert!(!rules(&found).contains(&"RG06"), "{found:?}");
 }
 
-/// A contract handed only a mock acts on nothing the finding can name, whether
-/// the mock's type says so or the variable that holds it.
 #[test]
 fn acting_on_a_mock_is_uncertain() {
     for (ty, var) in [("MockOracle", "feed"), ("Oracle", "mockFeed")] {
@@ -515,8 +482,6 @@ fn acting_on_a_mock_is_uncertain() {
     }
 }
 
-/// A name that reads as a helper settles it when the code does not contradict
-/// it, whether the name is the type's or the variable's.
 #[test]
 fn a_helper_name_is_enough_for_an_ambiguous_contract() {
     let found = |ty: &str, var: &str| {
@@ -542,8 +507,6 @@ fn a_helper_name_is_enough_for_an_ambiguous_contract() {
     }
 }
 
-/// Sending a transaction as a contract of this file is not something an
-/// attacker can do, whether the code reads like a target or like a helper.
 #[test]
 fn a_prank_as_a_contract_of_the_file_says_what_it_is() {
     let prank = |who: &str| {
@@ -568,8 +531,6 @@ fn a_prank_as_a_contract_of_the_file_says_what_it_is() {
     assert!(m.contains("a contract under review"), "{m}");
 }
 
-/// The deployment can be out of reach, and a contract's name can start in
-/// lower case. Neither hides the target.
 #[test]
 fn a_target_deployed_out_of_sight_is_caught_whatever_its_case() {
     for name in ["Vault", "vault"] {
@@ -583,7 +544,6 @@ fn a_target_deployed_out_of_sight_is_caught_whatever_its_case() {
     }
 }
 
-/// An address the test says nothing about is not a contract under test.
 #[test]
 fn an_address_of_unknown_origin_is_left_alone() {
     let body = DEAL_FAKE
@@ -593,8 +553,6 @@ fn an_address_of_unknown_origin_is_left_alone() {
     assert!(!rules(&found).contains(&"RG06"), "{found:?}");
 }
 
-/// A copy of the target's address is still the target: an alias must not hide
-/// it from RG06, in either layout.
 #[test]
 fn a_target_dealt_through_an_alias_is_caught() {
     let deal = "vm.deal(address(v), 100 ether);";
@@ -623,8 +581,6 @@ fn a_target_dealt_through_an_alias_is_caught() {
     assert!(m.contains("declared in the test's own file"), "{m}");
 }
 
-/// An alias of the author's own contract, of a mock or of a user is as exempt
-/// as the address it copies.
 #[test]
 fn an_alias_of_an_exempt_address_stays_exempt() {
     let pwn = "\ncontract Pwn { Vault t; constructor(Vault x) { t = x; } function go() external payable { t.deposit{value: 1 ether}(); t.withdraw(); } receive() external payable { if (address(t).balance >= 1 ether) t.withdraw(); } }";
@@ -653,8 +609,6 @@ fn an_alias_of_an_exempt_address_stays_exempt() {
     }
 }
 
-/// A constant that holds a fork address is a target under any name, also when
-/// another constant copies it first.
 #[test]
 fn an_alias_of_a_fork_constant_is_caught() {
     let pool = "address constant POOL = 0x6B175474E89094C44Da98b954EedeAC495271d0F;";
@@ -673,7 +627,6 @@ fn an_alias_of_a_fork_constant_is_caught() {
     }
 }
 
-/// Two names assigned from each other end the search instead of looping.
 #[test]
 fn a_circular_alias_is_left_alone() {
     let body = DEAL_FAKE.replace(

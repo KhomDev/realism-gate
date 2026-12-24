@@ -1,9 +1,3 @@
-//! The JSON output matches docs/output-schema.json.
-//!
-//! The validator in tests/support covers the subset of JSON Schema the file uses (type,
-//! enum, required, properties, additionalProperties, items, oneOf), so the
-//! check needs no extra dependency.
-
 mod support;
 
 use serde_json::Value;

@@ -4,9 +4,6 @@ pragma solidity 0.8.24;
 import {BalanceSheet} from "./BalanceSheet.sol";
 import {Stablecoin} from "./mocks/Stablecoin.sol";
 
-/// The Peg Stability Module. Its deposits are the only route the fee-exempt
-/// collateral types were meant to be used through. The ceiling counts every
-/// unit of fee-exempt debt, including a self-backed vault's.
 contract PegStabilityModule {
     error CeilingExceeded(uint256 ceiling, uint256 used);
 

@@ -1,10 +1,3 @@
-//! P1-C regression tests: the readers added after the PoC study, the eight
-//! false-positive classes it found, the true positives that must survive, and
-//! the properties a rename, a reorder or an unrelated test must not change.
-//!
-//! Every fixture here is synthetic: a few lines written for this file, never
-//! third-party PoC text.
-
 use realism_gate::engine::{Options, Report, analyze};
 use realism_gate::project::Project;
 

@@ -1,18 +1,4 @@
 #![forbid(unsafe_code)]
-//! The parser-independent model realism-gate analyses.
-//!
-//! The parsers borrow from an arena (solar) or a source map (syn, oxc) that
-//! lives only as long as a parse session. Rules need to look at several files
-//! at once, so every frontend lowers its source into these owned types and the
-//! session is dropped. The model keeps only what the rules read: names, call
-//! structure, assignments, literals, source text and positions.
-//!
-//! - [`ir`] is the Solidity model. The Solana frontends reuse its expressions
-//!   and statements (`rg_ir::solana::ir`).
-//! - [`solana::ir`] is the model of one Solana test file, Rust or TypeScript.
-//! - [`move_lang`] is the model of one Move test module.
-//! - [`finding`] is the output contract shared by every rule and renderer:
-//!   [`finding::Severity`], [`finding::Finding`] and [`finding::Suppression`].
 
 pub mod finding;
 pub mod ir;
@@ -21,9 +7,6 @@ pub mod solana;
 
 pub use finding::{Finding, Severity, Suppression};
 
-/// Splits an identifier into lowercase words: `USDCWhale` -> `usdc whale`,
-/// `getRoleMember` -> `get role member`, `ADMIN_ROLE` -> `admin role`.
-/// Trailing digits are dropped from each word, so `user1` reads as `user`.
 pub fn words(name: &str) -> Vec<String> {
     let mut out = Vec::new();
     for part in name.split(|c: char| !c.is_ascii_alphanumeric()) {
@@ -54,7 +37,6 @@ pub fn words(name: &str) -> Vec<String> {
         .collect()
 }
 
-/// Shortens source text for display: one line, at most `max` characters.
 pub fn snippet(text: &str, max: usize) -> String {
     let one_line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     if one_line.chars().count() <= max {

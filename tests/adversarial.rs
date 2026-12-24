@@ -1,21 +1,8 @@
-//! Adversarial inputs: PoCs, reports and claims written to fool the checker.
-//!
-//! Each case says what the tool SHOULD do. A case the tool does not handle yet
-//! is `#[ignore = "bug: ..."]` with a one-line reason, and its input is listed
-//! in the PR. No expectation is weakened to make a case pass: a failing case is
-//! a finding about the tool.
-//!
-//! Every input is written to a temporary directory at run time, so no file in
-//! this repository holds an attack payload.
-
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
-/// The size and timing tests hold this so they run one at a time. The harness
-/// runs tests in parallel; a 5 MB or 1 GiB fixture must not inflate another
-/// test's measurement.
 static HEAVY: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn heavy() -> std::sync::MutexGuard<'static, ()> {
@@ -40,7 +27,6 @@ contract Vault {\n\
     }\n\
 }\n";
 
-/// A temporary directory, removed when the case ends.
 struct Scratch(PathBuf);
 
 impl Scratch {
@@ -71,8 +57,6 @@ impl Drop for Scratch {
     }
 }
 
-/// Runs the binary and waits at most `limit`. Panics if it is still running
-/// then, and returns the output with the elapsed time otherwise.
 fn run_bounded(dir: &Path, args: &[&str], limit: Duration) -> (Output, Duration) {
     let start = Instant::now();
     let mut child = Command::new(env!("CARGO_BIN_EXE_realism-gate"))
@@ -117,7 +101,6 @@ fn run_bounded(dir: &Path, args: &[&str], limit: Duration) -> (Output, Duration)
     (output, elapsed)
 }
 
-/// `check FILE --no-declaration --format json`, plus `--claims` if given.
 fn check_json(file: &Path, claims: Option<&Path>) -> (Output, Value) {
     let dir = file.parent().unwrap().to_path_buf();
     let file_arg = file.to_string_lossy().to_string();
@@ -139,7 +122,6 @@ fn check_json(file: &Path, claims: Option<&Path>) -> (Output, Value) {
     (out, value)
 }
 
-/// Rule ids of the active findings.
 fn rules(v: &Value) -> Vec<String> {
     v["findings"]
         .as_array()
@@ -151,7 +133,6 @@ fn rules(v: &Value) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The status of the first claim row for `field`, or "" if there is none.
 fn status(v: &Value, field: &str) -> String {
     v["claims"]["rows"]
         .as_array()
@@ -161,7 +142,6 @@ fn status(v: &Value, field: &str) -> String {
         .to_string()
 }
 
-/// A PoC whose `test_case` body is `body`.
 fn poc(body: &str) -> String {
     format!(
         "{HEADER}\n\

@@ -1,25 +1,3 @@
-//! The identity/phase model: one phase source of truth and one identity
-//! graph, consumed by every Solana rule.
-//!
-//! This file is the evidence for the P4 work (A1, A2, A5):
-//!
-//! * **A1, the phase table.** For each contract fixture, every step's op and
-//!   phase as the model computes it, including a non-step op inheriting the
-//!   phase of the step that encloses it. The model is the one answer; the rules
-//!   no longer keep a `first_exploit_step`/`step_says_setup`.
-//!
-//! * **A5, the adjudication and rubric cases.** The three disputed classes are
-//!   recorded here as they stand, not silently changed: the arena-45
-//!   `setOperator` grant (RG01) and the wallet-admin `pause` (RG03) still fire
-//!   because the pre-registered F1 binding contract requires it, and the L19
-//!   labels call them false positives; the Jupiter Lend L-07 reserve (RG10)
-//!   still fires because the claim is an absolute threshold, which the rubric
-//!   question leaves open. The decisions belong to Yura, not to the code.
-//!
-//! The fixtures are synthetic or reduced: they name no protocol and carry no
-//! third-party text. The lavarage 26/28 extract is a reduced shape of the
-//! baseline case, not the corpus text.
-
 use realism_gate::engine::{Options, analyze};
 use realism_gate::project::Project;
 use realism_gate::solana::Declared;
@@ -30,9 +8,6 @@ fn root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
 }
 
-/// The model of every test in one source file, built by the pipeline the
-/// binary uses (`solana::dump_model`), so the test sees exactly what
-/// `--dump-model` writes.
 fn models_of(path: &str) -> Vec<TestModel> {
     let base = root();
     let src = std::fs::read_to_string(base.join(path)).expect("fixture");
@@ -50,7 +25,6 @@ fn models_from_sources(sources: &[(&str, &str)]) -> Vec<TestModel> {
     model.tests
 }
 
-/// The `(op, phase)` of every step, in order, plus the entry point.
 fn phase_table(model: &TestModel) -> Vec<(usize, &'static str, String)> {
     model
         .steps
@@ -70,9 +44,6 @@ fn phase_table(model: &TestModel) -> Vec<(usize, &'static str, String)> {
         .collect()
 }
 
-/// The step whose resolved entry point, or whose instruction text, names
-/// `needle`. The entry point is the normalised name (`set_operator` for a
-/// TypeScript `.setOperator(..)`), so it is matched first.
 fn step_with<'a>(model: &'a TestModel, needle: &str) -> &'a rg_model::exploit::Step {
     model
         .steps
@@ -92,7 +63,6 @@ fn one(models: &[TestModel]) -> &TestModel {
     &models[0]
 }
 
-/// The active findings of one fixture, as `(rule, line)`.
 fn findings(path: &str) -> Vec<(String, u32)> {
     let base = root();
     let p = Project::load(&[base.join(path)], &base).expect("loads");
@@ -522,8 +492,6 @@ fn every_step_phase_agrees_with_phase_at() {
     }
 }
 
-/// The model dump (used by `--dump-model`) must not change shape: the phase
-/// table is computed from serialised data, and the schema stays valid.
 #[test]
 fn the_serialised_model_still_has_the_same_schema() {
     let models = models_of("tests/fixtures/regression/RG01_exploit_grant.rs");

@@ -1,14 +1,3 @@
-//! RG20: names a PoC cites have to exist in a target tree at one commit.
-//!
-//! `check` does not open the protocol unless `--target` and `--target-commit`
-//! are set. When they are, this reads that commit with git (no network) and
-//! fails closed if the commit cannot be read. It does not decide the bug is
-//! real. It only rejects a citation the tree does not contain.
-//!
-//! The same shape is what a viability-gate cite-check should use for a
-//! finding's file and function: a path and a name at one pinned commit, not
-//! a string in the report.
-
 use crate::finding::Severity;
 use crate::identity::Env;
 use crate::ir::{Expr, Pos};
@@ -20,21 +9,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::OnceLock;
 
-/// What `git ls-tree` and `git grep` saw at one commit.
 #[derive(Debug, Clone)]
 pub struct Index {
     pub commit: String,
     pub files: BTreeSet<String>,
-    /// Contract, interface or library name, to the functions defined in its
-    /// own body. Inherited functions are not in this set; a call is accepted
-    /// when the name exists on any contract in the tree.
     pub contracts: BTreeMap<String, BTreeSet<String>>,
     pub functions: BTreeSet<String>,
 }
 
-/// Read `commit` from `root`. A missing git, a bad commit or a grep that
-/// fails for a reason other than "no matches" is an error: the check does
-/// not pass by skipping the tree.
 pub fn load(root: &Path, commit: &str) -> Result<Index, String> {
     if commit.trim().is_empty() || commit.starts_with('-') {
         return Err("target commit must be a revision, not a flag".into());
@@ -156,9 +138,6 @@ const SKIP_TYPES: &[&str] = &[
     "IERC20Metadata",
 ];
 
-/// ERC-20 style names a test calls even when the interface file is not in
-/// the protocol tree. A name that is not in this list and not in the tree
-/// is the fabricated call this rule exists for.
 const SKIP_METHODS: &[&str] = &[
     "balanceOf",
     "transfer",
@@ -226,7 +205,6 @@ fn type_name(ty: &str) -> Option<&str> {
     Some(name)
 }
 
-/// Findings for citations that are not in `index`.
 pub fn check(project: &Project, index: &Index) -> Vec<Raw> {
     let mut out = Vec::new();
     for (unit, file) in project.units.iter().enumerate() {

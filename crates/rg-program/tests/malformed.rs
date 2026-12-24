@@ -1,5 +1,3 @@
-//! Malformed and hostile inputs are refused or noted, never guessed from.
-
 use rg_program::{MAX_SOURCE_FILE_BYTES, ProgramError, ProgramModel};
 use std::io::Write;
 use std::path::Path;

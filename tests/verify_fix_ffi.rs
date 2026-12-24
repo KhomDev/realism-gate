@@ -1,18 +1,6 @@
-//! The `ffi` and `fs_permissions` guard end to end: every tree forge could run
-//! in is parsed as TOML, keys Foundry normalizes to either setting are checked
-//! under that normalization, and a refusal happens before forge is started.
-//!
-//! The forge here is a stand-in that records that it ran. A refused case must
-//! leave the marker absent; the control case must create it, so a guard that
-//! refused everything would not pass this file.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-/// Spellings TOML accepts for `ffi = true`, and the key aliases Foundry
-/// resolves to `ffi` after normalizing keys (case and non-alphanumerics are
-/// ignored). The 1.0.3 heuristic missed the tabbed, quoted and dotted forms;
-/// the exact-key scan this replaces missed every alias.
 const SPELLINGS: &[&str] = &[
     "[profile.default]\nffi = true\n",
     "[profile.default]\nffi\t=\ttrue\n",
@@ -33,9 +21,6 @@ const SPELLINGS: &[&str] = &[
     "FFI = true\n",
 ];
 
-/// Key spellings Foundry normalizes to `fs_permissions`. Verified against
-/// forge 1.5.1: every one of these populated `fs_permissions` in
-/// `forge config`.
 const FS_ALIASES: &[&str] = &[
     "FS_PERMISSIONS",
     "FS-PERMISSIONS",
@@ -65,9 +50,6 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// A forge stand-in that records that it ran, leaves build output that repeats
-/// a doc comment (as forge does in its artifacts), records the `FOUNDRY_CONFIG`
-/// value it inherited and that file's content, and prints one passing test.
 fn fake_forge(dir: &Path) -> (PathBuf, PathBuf) {
     let marker = dir.join("forge-ran.txt");
     let config_value = dir.join("foundry-config-value.txt");
@@ -154,7 +136,6 @@ fn verify_fix_with_env(
     cmd.output().expect("binary runs")
 }
 
-/// A patch that replaces the two-line benign `foundry.toml` with `spelling`.
 fn replacement_patch(spelling: &str) -> String {
     let old = BENIGN;
     let mut patch = String::from("--- a/foundry.toml\n+++ b/foundry.toml\n");
@@ -216,8 +197,6 @@ fn refused_fs(case: &str, key: &str, out: &Output, marker: &Path) {
     );
 }
 
-/// A forge stand-in that appends to a counter and, on that run, writes an
-/// ffi alias to the fake global Foundry config.
 fn rewriting_forge(dir: &Path, home: &Path) -> (PathBuf, PathBuf) {
     let counter = dir.join("forge-runs.txt");
     let foundry_dir = home.join(".foundry");
@@ -718,8 +697,6 @@ fn a_global_config_rewritten_by_the_first_run_is_refused_before_the_second() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The run uses a config verify-fix wrote. A setting that could name a program,
-/// pull in another config file or is simply unknown does not reach forge.
 #[test]
 fn only_listed_settings_reach_forge() {
     let dir = scratch("settings");
@@ -783,8 +760,6 @@ mainnet = "${RPC_URL}"
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Foundry reads settings from `forge-config:` comments too, `fs_permissions`
-/// among them.
 #[test]
 fn a_comment_that_changes_the_run_is_refused_in_every_tree() {
     let comment =

@@ -1,38 +1,21 @@
-//! What a project may decide about its own run.
-//!
-//! The project under review does not configure forge. A new `foundry.toml` is
-//! written that carries over the settings listed here, each checked for its
-//! kind. A list of what is allowed does not have to know every way a setting
-//! can start a program or open a file, and a setting a later Foundry adds is
-//! left out until someone lists it.
-
 use crate::{VerifyError, display_path, normalized_key};
 use std::collections::BTreeSet;
 use std::path::{Component, Path};
 use toml::Value;
 
 enum Setting {
-    /// `true` or `false`.
     Flag,
-    /// An integer, or one written as a string (`"0x…"`, `"max"`).
     Number,
-    /// One word, such as an EVM version.
     Word,
-    /// A compiler version number.
     Version,
-    /// A path inside the project.
     Path,
     Paths,
     Text,
     Texts,
-    /// `fs_permissions`, whose entries the caller has already limited to
-    /// reading.
     Reads,
-    /// A table of limits: only flags and numbers in it are kept.
     Limits,
 }
 
-/// The settings a PoC may need to compile and to run the way its author ran it.
 const SETTINGS: [(&str, Setting); 41] = [
     ("src", Setting::Path),
     ("test", Setting::Path),
@@ -77,8 +60,6 @@ const SETTINGS: [(&str, Setting); 41] = [
     ("invariant", Setting::Limits),
 ];
 
-/// Settings that never change what a test does, so leaving them out is not
-/// worth a line.
 const SILENT: [&str; 8] = [
     "out",
     "cache",
@@ -90,7 +71,6 @@ const SILENT: [&str; 8] = [
     "gas_reports",
 ];
 
-/// The config the run uses, and the names of the settings it leaves out.
 pub(crate) fn settings(config: Option<&Value>) -> (String, BTreeSet<String>) {
     let mut out = String::new();
     let mut ignored = BTreeSet::new();
@@ -152,7 +132,6 @@ fn ignore(key: &str, prefix: &str, ignored: &mut BTreeSet<String>) {
     }
 }
 
-/// One profile. Its sub-tables come after its own keys, as TOML needs.
 fn table(
     body: &toml::Table,
     path: &str,
@@ -209,7 +188,6 @@ fn limits(
     }
 }
 
-/// The value as TOML, or `None` when it is not of the expected kind.
 fn scalar(kind: &Setting, value: &Value) -> Option<String> {
     // A JSON string without control characters is also a TOML basic string.
     let quote = |s: &str| serde_json::to_string(s).ok();
@@ -253,7 +231,6 @@ fn is_word(text: &str) -> bool {
     !text.is_empty() && text.len() <= 80 && text.bytes().all(plain)
 }
 
-/// A relative path without `..`, a drive or a backslash.
 fn is_inside(text: &str) -> bool {
     !text.contains(['\\', ':'])
         && Path::new(text)
@@ -261,17 +238,12 @@ fn is_inside(text: &str) -> bool {
             .all(|c| matches!(c, Component::Normal(_) | Component::CurDir))
 }
 
-/// Exactly `major.minor.patch`. Foundry reads any other text as a file name.
 fn is_version(text: &str) -> bool {
     let parts: Vec<&str> = text.split('.').collect();
     let number = |p: &&str| (1..=3).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit());
     parts.len() == 3 && parts.iter().all(number)
 }
 
-/// Refuses a tree with a `forge-config:` comment that sets anything but a
-/// limit. Foundry finds that text anywhere in a doc comment, one line at a
-/// time, so it is looked for in every file, not only in `.sol` ones: Solidity
-/// can import a file of any name.
 pub(crate) fn refuse_inline_config(root: &Path, what: &str) -> Result<(), VerifyError> {
     const PREFIX: &str = "forge-config:";
     let fail = |path: &Path, e: std::io::Error| VerifyError(format!("{}: {e}", display_path(path)));
@@ -311,7 +283,6 @@ pub(crate) fn refuse_inline_config(root: &Path, what: &str) -> Result<(), Verify
     Ok(())
 }
 
-/// `default.fuzz.runs = 500`, with an optional end of comment.
 fn is_limit(text: &str) -> bool {
     let text = text.trim();
     let text = text.strip_suffix("*/").unwrap_or(text).trim();

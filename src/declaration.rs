@@ -1,10 +1,3 @@
-//! `realism.yaml`: the attacker model a PoC claims, written down.
-//!
-//! The code rules infer who is who from names and data flow. A declaration
-//! replaces the inference with facts the author states, and adds facts no code
-//! can show: which steps depend on someone else acting, and in which
-//! transaction each step runs. RG12-RG14 read only the declaration.
-
 use crate::finding::Severity;
 use crate::identity::compact;
 use crate::rules::Raw;
@@ -27,8 +20,6 @@ pub struct Declaration {
     pub privileged: Vec<PrivilegedStep>,
     #[serde(default)]
     pub preconditions: Vec<Precondition>,
-    /// Real deployments or documented configurations the harness claims to
-    /// reproduce. RG17 is silent for a contract or actor named here.
     #[serde(default)]
     pub deployment: Deployment,
 }
@@ -36,8 +27,6 @@ pub struct Declaration {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Chain {
-    /// One sender per transaction; nobody can append a call to a transaction
-    /// someone else signs.
     #[default]
     Evm,
 }
@@ -49,7 +38,6 @@ pub struct Identities {
     pub identities: Vec<String>,
 }
 
-/// A privileged address the exploit is allowed to act as, and why.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PrivilegedStep {
@@ -58,9 +46,6 @@ pub struct PrivilegedStep {
     pub reason: String,
 }
 
-/// Evidence that a contract or an actor in the test matches a real
-/// deployment or a documented user. `source` is required: an evidence entry
-/// with nothing a reader can check is not evidence.
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Deployment {
@@ -71,15 +56,11 @@ pub struct Deployment {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DeploymentEvidence {
-    /// The contract or actor, as written in the test (`aqua`, `maker`).
     pub name: String,
-    /// A real deployment address, when there is one.
     #[serde(default)]
     pub address: Option<String>,
-    /// The configuration the test claims to reproduce.
     #[serde(default)]
     pub config: Option<String>,
-    /// Where a reader can check the claim: a doc path, a block, a config file.
     pub source: String,
 }
 
@@ -100,7 +81,6 @@ pub enum Actor {
     Victim,
     Privileged,
     ThirdParty,
-    /// Pre-existing chain state rather than an action ("the pool is imbalanced").
     State,
 }
 
@@ -119,15 +99,10 @@ impl Actor {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Boundary {
-    /// The actor's own transaction.
     OwnTransaction,
-    /// Inside a transaction another account signs.
     VictimTransaction,
-    /// A separate transaction in the same block as another one.
     SameBlock,
-    /// Attacker code invoked by the victim's own call (a hook, a callback).
     CallbackFromVictimCall,
-    /// Triggered by something outside the chain: an oracle update, a relayer.
     ExternalTrigger,
 }
 
@@ -176,7 +151,6 @@ impl Declaration {
         Ok(decl)
     }
 
-    /// Identities in canonical form, as [`crate::identity::key`] produces them.
     pub fn attackers(&self) -> impl Iterator<Item = String> + '_ {
         self.attacker.identities.iter().map(|s| canonical(s))
     }
@@ -189,13 +163,10 @@ impl Declaration {
         self.privileged.iter().map(|p| canonical(&p.identity))
     }
 
-    /// Names covered by `deployment.evidence`, in canonical form.
     pub fn deployment_names(&self) -> impl Iterator<Item = String> + '_ {
         self.deployment.evidence.iter().map(|e| canonical(&e.name))
     }
 
-    /// RG12-RG14. `unit` is the index the declaration's findings are filed
-    /// under; `text` is the file's contents, used to find line numbers.
     pub fn check(&self, unit: usize, text: &str) -> Vec<Raw> {
         let mut out = Vec::new();
         for p in &self.preconditions {
@@ -261,7 +232,6 @@ impl Declaration {
     }
 }
 
-/// `address(attacker)` and `attacker` name the same identity.
 fn canonical(s: &str) -> String {
     let c = compact(s);
     for wrapper in ["address(", "payable("] {
@@ -279,7 +249,6 @@ fn line_of(text: &str, needle: &str) -> u32 {
         .unwrap_or(1)
 }
 
-/// The commented template `realism-gate init` writes.
 pub const TEMPLATE: &str = r#"# realism.yaml: the attacker model this PoC claims.
 #
 # realism-gate infers who is who from names and data flow. Everything you

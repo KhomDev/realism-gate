@@ -1,7 +1,3 @@
-//! The rule catalog. This is the single source of truth for rule metadata:
-//! `realism-gate rules`, `realism-gate explain`, the SARIF rule table and the
-//! pages under `docs/rules/` are all generated from it.
-
 use crate::finding::Severity;
 
 #[derive(Debug, Clone, Copy)]
@@ -9,9 +5,7 @@ pub struct RuleInfo {
     pub id: &'static str,
     pub slug: &'static str,
     pub title: &'static str,
-    /// The highest severity the rule can raise.
     pub severity: Severity,
-    /// How the severity is chosen, in one line.
     pub severity_note: &'static str,
     pub summary: &'static str,
     pub why: &'static str,
@@ -19,13 +13,10 @@ pub struct RuleInfo {
     pub bad: &'static str,
     pub good: &'static str,
     pub false_positives: &'static [&'static str],
-    /// How the rule applies to Solana tests, in Rust and Anchor TypeScript.
     pub solana: SolanaNotes,
-    /// How the rule applies to Sui and Aptos Move tests.
     pub move_lang: MoveNotes,
 }
 
-/// The source language a finding was raised in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Lang {
     Solidity,
@@ -34,12 +25,8 @@ pub enum Lang {
     Move,
 }
 
-/// How a rule applies to Sui and Aptos Move tests.
 #[derive(Debug, Clone, Copy)]
 pub enum MoveNotes {
-    /// Checked. One example in Move, shared by both chains: the two toolkits
-    /// spell the same ideas (`test_scenario` / `#[test(signer)]`, a test-only
-    /// mint).
     Checked {
         summary: &'static str,
         fix: &'static str,
@@ -47,19 +34,13 @@ pub enum MoveNotes {
         good: &'static str,
         false_positives: &'static [&'static str],
     },
-    /// Not checked in Move tests, and why.
     NotChecked(&'static str),
 }
 
-/// Shared reason for rules whose evidence does not exist in a Move test.
 const MOVE_NOT_THIS: &str = "Move unit tests have no Foundry cheatcode and this rule reads one, or it reads realism.yaml on its own. Privileged signers, admin caps, test-only mints, missing assertions and missing baselines are the Move checks.";
 
-/// How a rule applies to Solana tests. Rust and TypeScript tests are read
-/// into one model, so a rule applies to both or to neither.
 #[derive(Debug, Clone, Copy)]
 pub enum SolanaNotes {
-    /// Checked. The Solana form of the summary and the fix, and examples in
-    /// Rust and in Anchor TypeScript.
     Checked {
         summary: &'static str,
         fix: &'static str,
@@ -69,18 +50,11 @@ pub enum SolanaNotes {
         ts_good: &'static str,
         false_positives: &'static [&'static str],
     },
-    /// Not checked in Solana tests, and why.
     NotChecked(&'static str),
-    /// The rule reads `realism.yaml`, so it is the same in both languages.
     Declaration,
 }
 
 impl RuleInfo {
-    /// The highest severity the rule ships at on Solana (Rust, TypeScript
-    /// and JavaScript tests): the catalog severity capped by the lowest level
-    /// the severity floor allows across those languages, derived at build
-    /// time from `data/measured.json` (`measured::derived`). A finding ships
-    /// at its own language's cap; this one value is for `explain`.
     pub fn solana_severity(&self) -> Severity {
         ["rust", "typescript", "javascript"]
             .into_iter()
@@ -88,7 +62,6 @@ impl RuleInfo {
             .fold(self.severity, Severity::min)
     }
 
-    /// The fix that applies to a finding raised in `lang`.
     pub fn fix_for(&self, lang: Lang) -> &'static str {
         match lang {
             Lang::Rust | Lang::TypeScript => match self.solana {
@@ -103,13 +76,10 @@ impl RuleInfo {
         }
     }
 
-    /// Whether the rule applies to Solana tests, directly or through the
-    /// declaration.
     pub fn checks_solana(&self) -> bool {
         !matches!(self.solana, SolanaNotes::NotChecked(_))
     }
 
-    /// Whether the rule applies to Move tests.
     pub fn checks_move(&self) -> bool {
         matches!(self.move_lang, MoveNotes::Checked { .. })
             || matches!(self.solana, SolanaNotes::Declaration)
@@ -653,7 +623,6 @@ pub fn rule(id: &str) -> Option<&'static RuleInfo> {
         .find(|r| r.id.eq_ignore_ascii_case(id) || r.slug.eq_ignore_ascii_case(id))
 }
 
-/// Renders a rule as the Markdown page published under `docs/rules/`.
 pub fn markdown(r: &RuleInfo) -> String {
     let mut out = String::new();
     out.push_str(&format!("# {} `{}`: {}\n\n", r.id, r.slug, r.title));

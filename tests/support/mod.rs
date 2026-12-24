@@ -1,8 +1,5 @@
-//! Shared JSON Schema subset checker for the schema and property tests.
-
 use serde_json::Value;
 
-/// Validates `v` against `schema`, appending one message per violation.
 pub fn validate(schema: &Value, v: &Value, path: &str, errors: &mut Vec<String>) {
     if let Some(alts) = schema.get("oneOf").and_then(Value::as_array) {
         let ok = alts.iter().filter(|alt| {

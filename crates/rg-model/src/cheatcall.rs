@@ -1,27 +1,12 @@
-//! Cheatcodes reached without writing `vm.name(...)`.
-//!
-//! `vm` is an address. `address(vm).call(abi.encodeWithSignature("prank(address)",
-//! owner))` runs the same cheatcode as `vm.prank(owner)`, and so does a call
-//! through a variable that holds the address. This module reads those forms
-//! back to the cheatcode's name and arguments. A payload it cannot read is
-//! reported as such: the call can be any cheatcode.
-
 use crate::ir::{Expr, ExprKind, Lit};
 use crate::trace::CHEAT_RECEIVERS;
 
-/// The method name the trace gives a call to the cheatcode address whose
-/// payload could not be read. Not a Solidity identifier, so no real method
-/// has it.
 pub const UNREADABLE: &str = "<unreadable cheatcode>";
 
-/// `address(uint160(uint256(keccak256("hevm cheat code"))))`.
 const CHEAT_ADDRESS: &str = "0x7109709ecfa91a80626ff3989d68f67f5b1dd12d";
 
-/// Constants forge-std and ds-test hold that address in.
 const CHEAT_CONSTANTS: &[&str] = &["VM_ADDRESS", "HEVM_ADDRESS", "CHEATCODE_ADDRESS"];
 
-/// The cheatcodes the rules read, by signature and selector. A payload that
-/// names one is a cheatcode even when the address it goes to is not resolved.
 const SIGNATURES: &[(&str, &str)] = &[
     ("prank(address)", "0xca669fa7"),
     ("prank(address,address)", "0x47e50cce"),
@@ -35,13 +20,10 @@ const SIGNATURES: &[(&str, &str)] = &[
     ("mockCall(address,uint256,bytes,bytes)", "0x81409b91"),
 ];
 
-/// Values assigned to a name so far, for following simple aliases.
 pub type Resolve<'a, 'p> = &'a dyn Fn(&str) -> Option<&'p Expr>;
 
 const MAX_ALIASES: usize = 6;
 
-/// Whether `e` evaluates to the cheatcode address: `vm`, a cast of it, the
-/// literal, the hash it is derived from, or a variable holding one of those.
 pub fn is_cheat_address(e: &Expr, resolve: Resolve<'_, '_>) -> bool {
     cheat_address(e, resolve, 0)
 }
@@ -76,10 +58,6 @@ fn cheat_address(e: &Expr, resolve: Resolve<'_, '_>, depth: usize) -> bool {
     }
 }
 
-/// Whether the call is written `target.call(data)` or a variant of it, so the
-/// function it runs is in the payload and not in the text of the call.
-/// `functionCall(target, data)` as a library function is left alone; the
-/// attached form `target.functionCall(data)` reads like `target.call`.
 pub fn is_low_level(callee: &Expr) -> bool {
     matches!(
         &callee.kind,
@@ -90,8 +68,6 @@ pub fn is_low_level(callee: &Expr) -> bool {
     )
 }
 
-/// The cheatcode a low-level call runs: its name and arguments, or
-/// [`UNREADABLE`]. `None` when the call does not go to the cheatcode address.
 pub fn low_level<'p>(
     callee: &'p Expr,
     args: &'p [Expr],
@@ -118,12 +94,9 @@ pub fn low_level<'p>(
 struct Payload<'p> {
     method: String,
     args: &'p [Expr],
-    /// The function is a cheatcode whatever address it is sent to.
     is_cheatcode: bool,
 }
 
-/// Reads `abi.encodeWithSignature`, `abi.encodeWithSelector`, `abi.encodeCall`
-/// and a selector packed in front of `abi.encode(...)`.
 fn payload<'p>(e: &'p Expr, resolve: Resolve<'_, 'p>, depth: usize) -> Option<Payload<'p>> {
     if depth > MAX_ALIASES {
         return None;
@@ -173,10 +146,8 @@ fn payload<'p>(e: &'p Expr, resolve: Resolve<'_, 'p>, depth: usize) -> Option<Pa
     })
 }
 
-/// A function's name, and whether it is known to be a cheatcode.
 type Named = (String, bool);
 
-/// `"prank(address)"`, or a constant holding it.
 fn signature(e: &Expr, resolve: Resolve<'_, '_>, depth: usize) -> Option<Named> {
     if depth > MAX_ALIASES {
         return None;
@@ -199,8 +170,6 @@ fn signature(e: &Expr, resolve: Resolve<'_, '_>, depth: usize) -> Option<Named> 
     }
 }
 
-/// `vm.prank.selector`, `bytes4(keccak256("prank(address)"))`, `0xca669fa7`,
-/// or a constant holding one.
 fn selector(e: &Expr, resolve: Resolve<'_, '_>, depth: usize) -> Option<Named> {
     if depth > MAX_ALIASES {
         return None;
@@ -222,8 +191,6 @@ fn selector(e: &Expr, resolve: Resolve<'_, '_>, depth: usize) -> Option<Named> {
     }
 }
 
-/// `vm.prank`, `Vm.prank`: the function and whether its owner is the cheatcode
-/// interface.
 fn function_name(e: &Expr, resolve: Resolve<'_, '_>) -> Option<Named> {
     let ExprKind::Member(owner, name) = &e.kind else {
         return None;
@@ -240,7 +207,6 @@ mod tests {
     use super::*;
     use crate::ir::StmtKind;
 
-    /// The expression, parsed, for the length of the test run.
     fn expr(text: &str) -> &'static Expr {
         let src = format!("contract T {{ function f() public {{ return {text}; }} }}");
         let unit = Box::leak(Box::new(rg_frontend_sol::parse_source("T.sol", &src)));
@@ -251,7 +217,6 @@ mod tests {
         }
     }
 
-    /// `a0` is `core`, `a1` is `a0`, and so on.
     fn chain(core: &str) -> impl Fn(&str) -> Option<&'static Expr> {
         let core = expr(core);
         move |n| match n.strip_prefix('a')?.parse::<usize>().ok()? {
@@ -276,7 +241,6 @@ mod tests {
         is_cheat_address(expr(text), &no_alias)
     }
 
-    /// The payload as (method, number of arguments, known to be a cheatcode).
     fn read(text: &str) -> Option<(String, usize, bool)> {
         payload(expr(text), &no_alias, 0).map(|p| (p.method, p.args.len(), p.is_cheatcode))
     }
@@ -422,7 +386,6 @@ mod tests {
         }
     }
 
-    /// Six steps are followed and the seventh is not, on every path.
     #[test]
     fn aliases_and_casts_are_followed_to_a_fixed_depth() {
         let vm = chain("vm");

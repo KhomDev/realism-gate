@@ -22,7 +22,6 @@ fn binary() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_realism-gate"))
 }
 
-/// Rule ids the binary reports for `file`.
 fn rules_fired(file: &str) -> Vec<String> {
     let out = Command::new(binary())
         .args([

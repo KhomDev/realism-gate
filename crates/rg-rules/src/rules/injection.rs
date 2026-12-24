@@ -1,5 +1,3 @@
-//! RG04-RG07: state the PoC creates instead of reaching.
-
 use super::{Ctx, Raw, snippet};
 use crate::cheatcall::UNREADABLE;
 use crate::finding::Severity;
@@ -7,7 +5,6 @@ use crate::identity::{Class, key};
 use crate::ir::{Expr, ExprKind};
 use crate::trace::{Call, CallClass, Op};
 
-/// The severity for a cheat used in the exploit versus in setUp.
 fn by_phase(op: &Op<'_>, exploit: Severity, setup: Severity) -> Severity {
     if op.phase.is_exploit() {
         exploit
@@ -31,10 +28,6 @@ fn where_(op: &Op<'_>) -> &'static str {
     }
 }
 
-/// Targets a cheat may rewrite without making the PoC unrealistic: the
-/// attacker's own addresses, the test contract, test doubles, and the PoC's
-/// own exploit helpers. A contract written next to the test is a helper only
-/// when its code acts like one (`rg_model::same_file`).
 fn is_own(class: &Class) -> bool {
     matches!(
         class,
@@ -56,12 +49,8 @@ fn cheat<'a, 'p>(op: &'a Op<'p>, names: &[&str]) -> Option<&'a Call<'p>> {
     (c.class == CallClass::Cheat && names.contains(&c.method.as_str())).then_some(c)
 }
 
-/// Names of the forge-std storage helper. A call chain that starts here and
-/// ends in `checked_write` or `write` is a storage write.
 const STDSTORE_NAMES: &[&str] = &["stdstore", "stdStorage"];
 
-/// A storage write in this op, and the address it writes, when that address
-/// is not the attacker's own.
 pub(crate) fn protocol_storage_write<'a, 'p>(
     ctx: &Ctx<'p, '_>,
     op: &'a Op<'p>,
@@ -100,7 +89,6 @@ fn callee_mentions(e: &Expr, names: &[&str]) -> bool {
     }
 }
 
-/// The address passed to `.target(...)` in a `stdstore` chain.
 fn stdstore_target(e: &Expr) -> Option<&Expr> {
     if let ExprKind::Call { callee, args, .. } = &e.kind {
         if let ExprKind::Member(_, method) = &callee.kind
@@ -118,10 +106,6 @@ fn stdstore_target(e: &Expr) -> Option<&Expr> {
     None
 }
 
-/// RG04: a direct storage write into a contract under review.
-///
-/// The same severity in `setUp()` and in the exploit. Moving `vm.store` into
-/// `setUp()` used to drop it to a warning, which does not fail a run.
 pub fn storage_write(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     for op in &ctx.trace.ops {
         if let Some(c) = op.call().filter(|c| c.method == UNREADABLE) {
@@ -197,7 +181,6 @@ fn slot_names_a_user(ctx: &Ctx<'_, '_>, c: &Call<'_>) -> bool {
     })
 }
 
-/// RG05: `vm.etch` or `deployCodeTo` over an address the protocol uses.
 pub fn code_replacement(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     for op in &ctx.trace.ops {
         let Some(c) = op.call() else { continue };
@@ -231,7 +214,6 @@ pub fn code_replacement(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     }
 }
 
-/// RG06: `deal` into a contract under review.
 pub fn balance_injection(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     for op in &ctx.trace.ops {
         let Some(c) = op.call() else { continue };
@@ -265,7 +247,6 @@ pub fn balance_injection(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     }
 }
 
-/// RG07: `vm.mockCall` on a dependency.
 pub fn mocked_call(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     for op in &ctx.trace.ops {
         let Some(c) = cheat(

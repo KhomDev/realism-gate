@@ -1,23 +1,3 @@
-//! Optional project configuration, `realism-gate.toml` in the directory
-//! realism-gate runs in:
-//!
-//! ```toml
-//! # Globs, relative to that directory. Tests in matching files are not
-//! # checked and findings in them are not reported. Base contracts in them
-//! # are still read, so inheritance keeps working.
-//! exclude = ["test/legacy/**", "test/fork/Archive.t.sol"]
-//!
-//! # Per-rule severity: error, warn, note, or off (do not run the rule).
-//! # A level replaces the severity of every finding of that rule.
-//! [rules]
-//! RG11 = "off"
-//! RG05 = "error"
-//! ```
-//!
-//! Command-line flags win: `--rules` runs a rule the file turns off,
-//! `--severity RULE=LEVEL` replaces a level the file sets, and `--exclude`
-//! adds patterns to the file's.
-
 use crate::finding::Severity;
 use crate::rules;
 use regex::Regex;
@@ -26,7 +6,6 @@ use std::collections::BTreeMap;
 
 pub const FILE_NAME: &str = "realism-gate.toml";
 
-/// What a rule is set to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Level {
     Off,
@@ -59,7 +38,6 @@ struct Raw {
 #[derive(Debug, Default, Clone)]
 pub struct Config {
     pub exclude: Vec<String>,
-    /// Rule id -> level.
     pub rules: BTreeMap<String, Level>,
 }
 
@@ -83,7 +61,6 @@ impl Config {
     }
 }
 
-/// `RULE=LEVEL`, as given to `--severity`.
 pub fn parse_override(text: &str) -> Result<(String, Level), String> {
     let (name, level) = text
         .split_once('=')
@@ -94,9 +71,6 @@ pub fn parse_override(text: &str) -> Result<(String, Level), String> {
     Ok((rule.id.to_string(), level))
 }
 
-/// A glob over displayed paths (forward slashes, relative to the working
-/// directory): `**` crosses directories, `*` and `?` do not. A pattern also
-/// matches everything under it, so `test/legacy` excludes that directory.
 pub fn glob(pattern: &str) -> Result<Regex, String> {
     let p = pattern
         .trim()

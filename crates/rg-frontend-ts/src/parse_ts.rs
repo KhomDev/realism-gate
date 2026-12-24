@@ -1,49 +1,3 @@
-//! Lowers an Anchor TypeScript (or JavaScript) test file, parsed with oxc,
-//! into the model in [`super::ir`].
-//!
-//! oxc is the parser of the Oxc JavaScript toolchain. It reads TypeScript in
-//! full, recovers from errors, and gives every node a byte range, so a
-//! finding points at the exact call and quotes it as written.
-//!
-//! Only Solana test files are read: files that import a Solana package
-//! (`@coral-xyz/anchor`, anything under `@solana/`, bankrun, LiteSVM), and
-//! files with a top-level mocha test that import no other chain's test stack
-//! and use a name only a Solana test spells (an `it()` block pasted with no
-//! imports, a suite that takes `program` from its own `./utils`). Other
-//! JavaScript in the tree (a Hardhat suite, a bundler config) is skipped.
-//!
-//! The lowering spells TypeScript the way [`rg_frontend_rust::parse_rust`]
-//! spells Rust, so the trace, the identities and the rules read both alike:
-//!
-//! - `describe`, `it` and the mocha hooks are structure, not calls. Each
-//!   `it(..)` / `test(..)` callback is a test. What runs before it is recorded
-//!   in [`Function::before`]: the file's top level, the enclosing `describe`
-//!   bodies and `before` / `beforeEach` hooks (all of which build the world),
-//!   and every test above it, because mocha runs them first and the test
-//!   inherits their state. An earlier test builds the world when its title
-//!   says so (`it("initializes the vault")`).
-//! - Every called name is in snake case: `svm.setAccount(..)` is
-//!   `set_account`, `getAssociatedTokenAddressSync(..)` is
-//!   `get_associated_token_address_sync`. Variables and fields keep their
-//!   names.
-//! - A call on an imported name or a class is a path call:
-//!   `anchor.web3.Keypair.generate()` is `anchor::web3::Keypair::generate()`.
-//!   `new T(..)` is `T::new(..)`, `this` is `self`.
-//! - `kp.publicKey` is `kp.pubkey()`; `new PublicKey("..")` is
-//!   `PublicKey::from_str("..")`.
-//! - Conversions are their operand: `await x`, `x as T`, `x!`, `new BN(x)`,
-//!   `BigInt(x)`, `Number(x)`, `x.toNumber()`, `x.toString()`.
-//! - An object literal is a struct literal with no type name; `===` is `==`;
-//!   BN and key comparisons (`a.gt(b)`, `a.equals(b)`) are binary operators.
-//! - `console.log(..)` and the other `console` methods are `println!`.
-//! - chai, node and jest assertions are `assert!`, `assert_eq!` and
-//!   `assert_ne!` when they compare, and `assert_that!` otherwise.
-//!   `if (c) throw ..` is `assert!(!c)`.
-//! - `getAssociatedTokenAddress(mint, owner)` takes the owner first, as Rust's
-//!   `get_associated_token_address(owner, mint)` does.
-//! - The programs and accounts handed to bankrun's `startAnchor` and `start`
-//!   are `add_program` and `set_account` calls, one per entry.
-
 use oxc_allocator::Allocator;
 use oxc_ast::ast::*;
 use oxc_parser::Parser;
@@ -53,11 +7,8 @@ use rg_ir::solana::ir::{Dialect, File, Function, Prior};
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Text that a Solana test file must contain somewhere; a cheap filter before
-/// parsing every JavaScript file in a tree.
 const MARKERS: &[&str] = &["@solana/", "anchor", "bankrun", "litesvm"];
 
-/// Whether an import source is a Solana package.
 fn is_solana_package(source: &str) -> bool {
     source.starts_with("@solana/")
         || [
@@ -76,9 +27,6 @@ fn is_bankrun(source: &str) -> bool {
     matches!(source, "solana-bankrun" | "anchor-bankrun")
 }
 
-/// Names only a Solana test spells. A test that imports no Solana package
-/// itself (a fragment pasted into an issue, or a suite that takes `program`
-/// and `provider` from its own `./utils`) is read when it uses one of them.
 const SOLANA_SHAPES: &[&str] = &[
     "program.methods",
     "program.account.",
@@ -93,8 +41,6 @@ const SOLANA_SHAPES: &[&str] = &[
     "banksClient",
 ];
 
-/// Packages of other chains' test stacks. A file that imports one is not a
-/// Solana test, whatever names it uses.
 const FOREIGN_PACKAGES: &[&str] = &[
     "hardhat",
     "ethers",
@@ -122,7 +68,6 @@ fn is_foreign_package(source: &str) -> bool {
         .any(|p| source == *p || source.strip_prefix(p).is_some_and(|r| r.starts_with('/')))
 }
 
-/// The modules a file imports or requires at its top level.
 fn module_sources<'b>(body: &'b [Statement<'_>]) -> Vec<&'b str> {
     let mut out = Vec::new();
     for s in body {
@@ -139,13 +84,6 @@ fn module_sources<'b>(body: &'b [Statement<'_>]) -> Vec<&'b str> {
     out
 }
 
-/// Whether a file that imports no Solana package is still a Solana test: it
-/// imports no other chain's test stack, it uses a name only a Solana test
-/// spells ([`SOLANA_SHAPES`]), and either it imports nothing at all (a
-/// fragment pasted into an issue: an `it()` block or bare statements) or its
-/// top level holds a mocha test or `describe` (a suite whose Anchor import is
-/// indirect, `import { program } from "./utils"`). A Hardhat suite and a
-/// plain mocha test are still skipped.
 fn reads_as_solana_test(lower: &Lower<'_>, body: &[Statement<'_>], text: &str) -> bool {
     let sources = module_sources(body);
     if sources.iter().any(|s| is_foreign_package(s)) {
@@ -170,8 +108,6 @@ fn reads_as_solana_test(lower: &Lower<'_>, body: &[Statement<'_>], text: &str) -
     })
 }
 
-/// Whether a file that failed to parse as TypeScript is Rust: a line opens
-/// with a Rust test attribute, `fn` or a `use` of a Solana crate.
 fn looks_like_rust(text: &str) -> bool {
     const OPENERS: &[&str] = &[
         "#[test]",
@@ -190,15 +126,6 @@ fn looks_like_rust(text: &str) -> bool {
         .any(|l| OPENERS.iter().any(|o| l.starts_with(o)))
 }
 
-/// A same-length rewrite of a fragment that does not parse, or `None`. It
-/// tries, in order: blanking elisions (`{ ... }`, `foo(...)`, a line that is
-/// only `...` or `…`); blanking unified-diff marks (the `+` that opens an
-/// added line; a removed `-` line, a hunk header and a file header become
-/// blank); and both. A candidate is kept only when oxc parses it with no
-/// error, so a file that is broken for another reason keeps its own errors.
-/// Every rewrite replaces bytes with spaces, so byte offsets, lines and
-/// columns are those of the original. The annotation guard runs again on the
-/// candidate, because blanking can bring a comment opener next to a marker.
 fn repair_fragment(text: &str, source_type: SourceType, guard: bool) -> Option<String> {
     let elided = blank_elisions(text);
     let undiffed = blank_diff_marks(text);
@@ -218,10 +145,6 @@ fn repair_fragment(text: &str, source_type: SourceType, guard: bool) -> Option<S
     None
 }
 
-/// Blanks every `...` (or `…`) that stands for elided code: it follows an
-/// opening bracket, a comma or the start of a line, and is followed by a
-/// closing bracket, a comma or the end of a line. A spread (`...rest`) is
-/// followed by an expression and is kept.
 fn blank_elisions(text: &str) -> Option<String> {
     let bytes = text.as_bytes();
     let mut out: Option<Vec<u8>> = None;
@@ -260,9 +183,6 @@ fn blank_elisions(text: &str) -> Option<String> {
     out.and_then(|v| String::from_utf8(v).ok())
 }
 
-/// Blanks unified-diff marks when at least two lines open with `+`: the run
-/// of `+` that opens an added line, and the whole of a removed `-` line, a
-/// hunk header (`@@`) and a file header (`+++ `, `--- `, `diff --git`).
 fn blank_diff_marks(text: &str) -> Option<String> {
     let added = text
         .lines()
@@ -297,28 +217,20 @@ fn blank_diff_marks(text: &str) -> Option<String> {
     String::from_utf8(v).ok().filter(|s| s != text)
 }
 
-/// Whether a path names a JavaScript or TypeScript source this frontend reads.
 pub fn is_script_path(path: &str) -> bool {
     const EXTENSIONS: &[&str] = &[".ts", ".mts", ".cts", ".js", ".mjs", ".cjs"];
     let lower = path.to_ascii_lowercase();
     !lower.ends_with(".d.ts") && EXTENSIONS.iter().any(|e| lower.ends_with(e))
 }
 
-/// Parses one script. `None` when it is not a Solana test file: it imports no
-/// Solana package. Never panics on malformed input: a file that does not
-/// parse yields what oxc recovered and its errors in [`Unit::errors`].
 pub fn parse_source(path: &str, source: &str) -> Option<Unit> {
     parse_inner(path, source, true, true)
 }
 
-/// Parses a fragment pasted into an issue: the marker and import gates are
-/// skipped because the fragment is checked as given, not as a project file.
 pub fn parse_fragment(path: &str, source: &str) -> Option<Unit> {
     parse_inner(path, source, false, true)
 }
 
-/// `guard` is false only in the tests that compare a parse with and without
-/// [`neutralize_annotations`].
 fn parse_inner(path: &str, source: &str, require_solana: bool, guard: bool) -> Option<Unit> {
     let text = source.strip_prefix('\u{feff}').unwrap_or(source);
     if require_solana
@@ -390,25 +302,6 @@ fn parse_inner(path: &str, source: &str, require_solana: bool, guard: bool) -> O
     })
 }
 
-/// Blanks the sigil of every bundler annotation comment (`#__PURE__`,
-/// `@__PURE__`, `#__NO_SIDE_EFFECTS__`, `@__NO_SIDE_EFFECTS__`) so oxc reads
-/// it as a plain comment.
-///
-/// Why: `oxc_parser` 0.146.0 fails `debug_assert!(comment.is_pure())` at
-/// `lexer/trivia_builder.rs:62` when a pure annotation precedes a statement
-/// label or a stray colon (`/*#__PURE__*/a:0`, `//#__PURE__\n:`): the comment
-/// is retagged "not applied" once by the expression parser and again by the
-/// statement parser. A debug build (the fuzz targets, `cargo test`) panics.
-/// realism-gate never reads these annotations, so it hides them from oxc.
-///
-/// The match follows oxc's `parse_annotation`: the comment opens with `//` or
-/// `/*`, then ASCII whitespace (no line break after `//`), then `@` or `#`,
-/// then `__PURE__` or `__NO_SIDE_EFFECTS__`. The sigil becomes one space, so
-/// the length, every byte offset, every line and every column are unchanged.
-/// A string or regex literal that contains such a sequence loses the same one
-/// character in oxc's copy; findings quote the original text.
-///
-/// Input without a match comes back borrowed and byte-identical.
 pub fn neutralize_annotations(text: &str) -> Cow<'_, str> {
     const ANNOTATIONS: &[&[u8]] = &[b"__PURE__", b"__NO_SIDE_EFFECTS__"];
     let bytes = text.as_bytes();
@@ -446,8 +339,6 @@ pub fn neutralize_annotations(text: &str) -> Cow<'_, str> {
     }
 }
 
-/// A called name in snake case: `setAccount` is `set_account`,
-/// `getATA` is `get_ata`. Names without lower-case letters are unchanged.
 pub fn snake(name: &str) -> String {
     if !name.chars().any(|c| c.is_ascii_uppercase())
         || !name.chars().any(|c| c.is_ascii_lowercase())
@@ -476,16 +367,12 @@ pub fn snake(name: &str) -> String {
     out
 }
 
-/// What a test-framework call is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mocha {
     Describe,
     Test,
-    /// `before`, `beforeAll`: once, before the block's first test.
     Before,
-    /// `beforeEach`: before every test of the block.
     BeforeEach,
-    /// `after*` hooks, and skipped or pending blocks and tests.
     Ignored,
 }
 
@@ -502,13 +389,10 @@ fn mocha_kind(name: &str) -> Option<Mocha> {
     })
 }
 
-/// A `describe` block, or the file's top level.
 #[derive(Debug, Default)]
 struct Block {
     parent: Option<usize>,
-    /// The `describe` titles from the outermost down: `vault > withdraw`.
     path: String,
-    /// The statements of the block that are not hooks or tests.
     body: Option<usize>,
     before: Vec<usize>,
     before_each: Vec<usize>,
@@ -522,22 +406,15 @@ struct TestRef {
 
 struct Lower<'s> {
     src: &'s str,
-    /// Byte offset of the start of each line.
     lines: Vec<usize>,
-    /// Imported names: the local binding and the module it comes from.
     imported: BTreeMap<String, String>,
-    /// Lower-case names imported by name from the suite's own module
-    /// (`./utils`): values such as `program`, never a namespace path.
     values: BTreeSet<String>,
     functions: Vec<Function>,
     blocks: Vec<Block>,
     tests: Vec<TestRef>,
-    /// Statements of closures met inside the expression being lowered. They
-    /// run before the statement that contains them.
     pending: Vec<Stmt>,
 }
 
-/// An expression that stands for nothing: a closure, a class expression.
 fn nothing(pos: Pos) -> Expr {
     Expr {
         kind: ExprKind::Other(Vec::new()),
@@ -550,7 +427,6 @@ fn is_nothing(e: &Expr) -> bool {
     matches!(&e.kind, ExprKind::Other(items) if items.is_empty()) && e.text.is_empty()
 }
 
-/// A function's body: statements, or an arrow function's expression.
 #[derive(Clone, Copy)]
 enum Body<'a, 'b> {
     Stmts(&'b [Statement<'a>]),
@@ -568,7 +444,6 @@ fn fn_body<'a, 'b>(f: Option<&'b FunctionBody<'a>>) -> Body<'a, 'b> {
     Body::Stmts(f.map_or(&[][..], |b| &b.statements[..]))
 }
 
-/// The callback of a mocha call: its last function argument.
 fn callback<'a, 'b>(call: &'b CallExpression<'a>) -> Option<Body<'a, 'b>> {
     call.arguments
         .iter()
@@ -580,10 +455,6 @@ fn callback<'a, 'b>(call: &'b CallExpression<'a>) -> Option<Body<'a, 'b>> {
         })
 }
 
-/// Whether a test's title says it builds the world: its leading verb is a
-/// setup word in any inflection. `it("initializes the pool")`,
-/// `it("is initialized")`, `it("funds the vault")` and `it("sets up")` do;
-/// `it("steals funds")` and `it("attacker initializes a fake pool")` do not.
 pub fn is_setup_title(title: &str) -> bool {
     const STEMS: &[&str] = &[
         "setup",
@@ -614,10 +485,6 @@ pub fn is_setup_title(title: &str) -> bool {
         || (verb.starts_with("set") && rest.next().is_some_and(|w| w == "up"))
 }
 
-/// Whole-word setup verbs for an instruction name: a word the name splits into
-/// that says the instruction configures the world. Whole-word matching (not
-/// substring) so `asset`, `offset`, `refund`, `settle` do not count as setup
-/// because they contain `set` (R4-2, the substring bug).
 const CONFIG_WORDS: &[&str] = &[
     "set",
     "update",
@@ -636,15 +503,12 @@ const CONFIG_WORDS: &[&str] = &[
     "setup",
 ];
 
-/// Whether an instruction name configures the world, by whole word.
 fn instruction_configures(name: &str) -> bool {
     rg_ir::words(name)
         .iter()
         .any(|w| CONFIG_WORDS.contains(&w.as_str()))
 }
 
-/// Title words that say the test is the attack. A test whose title carries one
-/// of these is never setup, whatever its instructions (B2 constraint).
 const EXPLOIT_TITLE_WORDS: &[&str] = &[
     "exploit",
     "attack",
@@ -662,17 +526,6 @@ fn title_claims_attack(title: &str) -> bool {
         .any(|w| EXPLOIT_TITLE_WORDS.contains(&w.as_str()))
 }
 
-/// A test whose only instructions configure the world (an oracle or admin
-/// update) and whose body does not name an attacker is setup for the tests
-/// after it, even when its title does not lead with a setup verb.
-///
-/// "Only" is read from the program instructions the test sends
-/// (`program.methods.<ix>(..)`), whole-word: setup only when **every** such
-/// instruction name configures. A test that calls `initialize` to build its own
-/// vault and then `deposit_insecure` is the exploit, not setup. A title that
-/// says exploit/attack/insecure/vulnerable/drain/steal is never setup. A body
-/// with no such instruction call keeps the old reading (any configuring call
-/// name, whole-word).
 fn body_only_configures(body: &[Stmt]) -> bool {
     let mut text = String::new();
     let mut names = Vec::new();
@@ -733,7 +586,6 @@ fn walk_body(e: &Expr, text: &mut String, names: &mut Vec<String>, instructions:
     }
 }
 
-/// Assertion methods that compare two values, and the operator they assert.
 fn comparison(name: &str) -> Option<&'static str> {
     Some(match name {
         "equal" | "equals" | "eq" | "eql" | "strictEqual" | "deepEqual" | "deepStrictEqual"
@@ -747,8 +599,6 @@ fn comparison(name: &str) -> Option<&'static str> {
     })
 }
 
-/// Assertion methods that assert their subject is truthy (`true`) or
-/// falsy (`false`).
 fn truthiness(name: &str) -> Option<bool> {
     match name {
         "ok" | "isOk" | "isTrue" | "true" | "toBeTruthy" => Some(true),
@@ -768,7 +618,6 @@ fn negate(op: &str) -> &'static str {
     }
 }
 
-/// BN, bigint and key comparison methods, as operators.
 fn comparison_method(name: &str) -> Option<&'static str> {
     Some(match name {
         "gt" | "gtn" => ">",
@@ -780,7 +629,6 @@ fn comparison_method(name: &str) -> Option<&'static str> {
     })
 }
 
-/// Methods that convert a value without changing what it is.
 const CONVERSIONS: &[&str] = &[
     "toNumber", "toString", "toBase58", "toBigInt", "toJSON", "valueOf",
 ];
@@ -834,8 +682,6 @@ impl<'s> Lower<'s> {
 
     // ----- imports -----------------------------------------------------
 
-    /// Records every imported binding. Returns whether any comes from a
-    /// Solana package.
     fn imports(&mut self, body: &[Statement<'_>]) -> bool {
         let mut solana = false;
         for s in body {
@@ -882,9 +728,6 @@ impl<'s> Lower<'s> {
         solana
     }
 
-    /// The path a member chain names when it starts at an imported binding or
-    /// a capitalised name (a class): `anchor.web3.Keypair`, `PublicKey`. A
-    /// value imported from the suite's own module is not a path.
     fn path_of(&self, e: &Expression<'_>) -> Option<String> {
         match e.without_parentheses() {
             Expression::Identifier(id) => {
@@ -969,7 +812,6 @@ impl<'s> Lower<'s> {
         }
     }
 
-    /// The blocks from the file's top level down to `block`.
     fn ancestors(&self, block: usize) -> Vec<usize> {
         let mut chain = vec![block];
         while let Some(p) = self.blocks[*chain.last().expect("non-empty")].parent {
@@ -1029,8 +871,6 @@ impl<'s> Lower<'s> {
         self.functions.len() - 1
     }
 
-    /// A statement at the level of a file or a `describe` body, where mocha
-    /// calls and declarations are structure.
     fn structural(&mut self, s: &Statement<'_>, block: usize, out: &mut Vec<Stmt>) {
         if let Statement::ExpressionStatement(es) = s
             && let Expression::CallExpression(call) = es.expression.without_parentheses()
@@ -1143,8 +983,6 @@ impl<'s> Lower<'s> {
         }
     }
 
-    /// A function body lowered on its own, apart from the statement being
-    /// lowered around it.
     fn isolated(&mut self, body: Body<'_, '_>) -> Vec<Stmt> {
         let saved = std::mem::take(&mut self.pending);
         let mut out = Vec::new();
@@ -1156,8 +994,6 @@ impl<'s> Lower<'s> {
 
     // ----- helpers -----------------------------------------------------
 
-    /// Registers a helper function: a function declaration, an arrow function
-    /// bound to a name, or a class method. Returns its index.
     fn helper(
         &mut self,
         name: &str,
@@ -1198,7 +1034,6 @@ impl<'s> Lower<'s> {
         })
     }
 
-    /// A function declaration: `function setup() { .. }`.
     fn function_decl(&mut self, f: &oxc_ast::ast::Function<'_>) {
         let name = f.id.as_ref().map_or("default", |id| id.name.as_str());
         self.helper(name, &f.params, fn_body(f.body.as_deref()), f.span);
@@ -1633,7 +1468,6 @@ impl<'s> Lower<'s> {
         }
     }
 
-    /// A closure's statements run inline, before the statement that holds it.
     fn closure(&mut self, body: Body<'_, '_>) {
         let lowered = self.isolated(body);
         self.pending.extend(lowered);
@@ -1733,8 +1567,6 @@ impl<'s> Lower<'s> {
         )
     }
 
-    /// A call to the macro `name` (`assert!`, `println!`) standing for the
-    /// call at `span`.
     fn macro_call(&self, name: &str, args: Vec<Expr>, span: Span) -> Expr {
         let callee = Expr {
             kind: ExprKind::Ident(name.to_string()),
@@ -1751,10 +1583,6 @@ impl<'s> Lower<'s> {
         )
     }
 
-    /// A chai, node or jest assertion, as the Rust assertion macro it means:
-    /// `assert.equal(a, b)` and `expect(a).to.equal(b)` are `assert_eq!(a, b)`,
-    /// `expect(a).to.be.greaterThan(b)` is `assert!(a > b)`, `assert(c)` is
-    /// `assert!(c)`. Assertions that do not compare are `assert_that!`.
     fn assertion(&mut self, e: &Expression<'_>) -> Option<Expr> {
         let outer = e.without_parentheses();
         let outer_args: &[Argument<'_>] = match outer {
@@ -1912,9 +1740,6 @@ impl<'s> Lower<'s> {
         }
     }
 
-    /// Turns the program and account lists of a bankrun `startAnchor` or
-    /// `start` call into `add_program` and `set_account` calls, so each entry
-    /// is an op of its own.
     fn bankrun_entries(
         &mut self,
         args: &mut [Expr],
@@ -1976,7 +1801,6 @@ impl<'s> Lower<'s> {
     }
 }
 
-/// `assert` or `chai.assert`, the root of an `assert.equal(..)` chain.
 fn is_assert_root(e: &Expression<'_>) -> bool {
     match e.without_parentheses() {
         Expression::Identifier(id) => id.name.as_str() == "assert",
@@ -1985,7 +1809,6 @@ fn is_assert_root(e: &Expression<'_>) -> bool {
     }
 }
 
-/// The module of `require("x")`.
 fn required_module<'a>(e: &Expression<'a>) -> Option<&'a str> {
     let Expression::CallExpression(c) = e.without_parentheses() else {
         return None;
@@ -2002,8 +1825,6 @@ fn required_module<'a>(e: &Expression<'a>) -> Option<&'a str> {
     }
 }
 
-/// The names a binding pattern declares: `vault`, `[vault, bump]`,
-/// `{ svm, payer }`.
 fn binding_names(p: &BindingPattern<'_>) -> Vec<String> {
     match p {
         BindingPattern::BindingIdentifier(id) => vec![id.name.as_str().to_string()],
@@ -2024,8 +1845,6 @@ fn binding_names(p: &BindingPattern<'_>) -> Vec<String> {
     }
 }
 
-/// Whether running this statement always fails the test: `throw ..`, or a
-/// block that throws or calls `assert.fail(..)` / `expect.fail(..)`.
 fn always_fails(s: &Statement<'_>) -> bool {
     match s {
         Statement::ThrowStatement(_) => true,
@@ -2058,8 +1877,6 @@ mod tests {
         unit.solana.unwrap()
     }
 
-    /// Every call in an expression, inner first: `.method`, a path, a macro
-    /// name, or `{}` for an object literal.
     fn calls(e: &Expr, out: &mut Vec<String>) {
         for c in e.children() {
             calls(c, out);
@@ -2334,7 +2151,6 @@ mod tests {
         }
     }
 
-    /// Whether the test called `name` is read as setup by the tests after it.
     fn is_setup_for_later(f: &File, name: &str) -> bool {
         let index = f
             .functions
@@ -2454,8 +2270,6 @@ mod tests {
         }
     }
 
-    /// The parse oxc's annotations do not crash gives the same unit, with
-    /// every position and quote, whether or not the guard runs.
     #[test]
     fn the_guard_changes_no_position_or_quote() {
         let body = "describe(\"v\", () => {\n  const admin = Keypair.generate();\n  it(\"drains\", async () => {\n    /* #__PURE__ */ await program.methods.setOracle(x).signers([admin]).rpc();\n    // @__NO_SIDE_EFFECTS__\n    const f = /* @__PURE__ */ anchor.web3.Keypair.generate();\n    assert.equal(f.publicKey.toBase58(), \"x\");\n  });\n});\n";

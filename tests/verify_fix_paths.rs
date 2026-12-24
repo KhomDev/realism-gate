@@ -1,8 +1,3 @@
-//! `verify-fix` path arguments are resolved from the caller's current
-//! directory, not from the temp copy's. A relative `--patch` outside the
-//! project and a relative `--forge` with a separator both used to be
-//! reinterpreted after the copy became the working directory.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -27,8 +22,6 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// A forge stand-in that records that it ran. It passes until the patch has
-/// changed `x = 1` to `x = 2`, so the before/after rule is observable.
 fn fake_forge(dir: &Path) -> PathBuf {
     let marker = dir.join("forge-ran.txt");
     #[cfg(unix)]
@@ -64,7 +57,6 @@ fn fake_forge(dir: &Path) -> PathBuf {
     path
 }
 
-/// Runs the binary with the project as the current directory.
 fn run(project: &Path, args: &[&str]) -> Output {
     let home = project
         .parent()
