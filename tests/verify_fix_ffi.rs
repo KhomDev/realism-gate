@@ -65,7 +65,8 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// A forge stand-in that records that it ran, records the `FOUNDRY_CONFIG`
+/// A forge stand-in that records that it ran, leaves build output that repeats
+/// a doc comment (as forge does in its artifacts), records the `FOUNDRY_CONFIG`
 /// value it inherited and that file's content, and prints one passing test.
 fn fake_forge(dir: &Path) -> (PathBuf, PathBuf) {
     let marker = dir.join("forge-ran.txt");
@@ -78,7 +79,7 @@ fn fake_forge(dir: &Path) -> (PathBuf, PathBuf) {
         std::fs::write(
             &p,
             format!(
-                "#!/bin/sh\nprintf 'ran\\n' > '{}'\nprintf '%s' \"${{FOUNDRY_CONFIG:-}}\" > '{}'\ncat \"${{FOUNDRY_CONFIG:-/dev/null}}\" > '{}' 2>/dev/null\nprintf '%s\\n' '{{\"t\":{{\"test_a\":{{\"success\":true}}}}}}'\nexit 0\n",
+                "#!/bin/sh\nmkdir -p out\nprintf '%s' '\"forge-config: default.fuzz.runs = 5\\n\"' > out/P.json\nprintf 'ran\\n' > '{}'\nprintf '%s' \"${{FOUNDRY_CONFIG:-}}\" > '{}'\ncat \"${{FOUNDRY_CONFIG:-/dev/null}}\" > '{}' 2>/dev/null\nprintf '%s\\n' '{{\"t\":{{\"test_a\":{{\"success\":true}}}}}}'\nexit 0\n",
                 marker.display(),
                 config_value.display(),
                 config_content.display()
@@ -96,7 +97,7 @@ fn fake_forge(dir: &Path) -> (PathBuf, PathBuf) {
         std::fs::write(
             &p,
             format!(
-                "@echo off\r\n> \"{}\" echo ran\r\n> \"{}\" echo %FOUNDRY_CONFIG%\r\ntype \"%FOUNDRY_CONFIG%\" > \"{}\" 2>nul\r\necho {{\"t\":{{\"test_a\":{{\"success\":true}}}}}}\r\nexit /b 0\r\n",
+                "@echo off\r\nmkdir out 2>nul\r\n> out\\P.json echo \"forge-config: default.fuzz.runs = 5\\n\"\r\n> \"{}\" echo ran\r\n> \"{}\" echo %FOUNDRY_CONFIG%\r\ntype \"%FOUNDRY_CONFIG%\" > \"{}\" 2>nul\r\necho {{\"t\":{{\"test_a\":{{\"success\":true}}}}}}\r\nexit /b 0\r\n",
                 marker.display(),
                 config_value.display(),
                 config_content.display()
@@ -714,5 +715,124 @@ fn a_global_config_rewritten_by_the_first_run_is_refused_before_the_second() {
         1,
         "forge was started again after the global config was rewritten: {stderr}"
     );
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The run uses a config verify-fix wrote. A setting that could name a program,
+/// pull in another config file or is simply unknown does not reach forge.
+#[test]
+fn only_listed_settings_reach_forge() {
+    let dir = scratch("settings");
+    let project = dir.join("project");
+    std::fs::write(project.join("base.toml"), "[profile.default]\nffi = true\n").unwrap();
+    std::fs::write(
+        project.join("foundry.toml"),
+        r#"[profile.default]
+extends = "base.toml"
+src = "contracts"
+solc = "./tools/compiler"
+evm_version = "cancun"
+viaIR = true
+fs_permissions = [{ access = "read", path = "./data" }]
+unknown_setting = "x"
+[profile.default.fuzz]
+runs = 7
+failure_persist_dir = "/somewhere"
+[profile.default.vyper]
+path = "./tools/vyper"
+[profile.ci]
+optimizer_runs = 9
+[rpc_endpoints]
+mainnet = "${RPC_URL}"
+"#,
+    )
+    .unwrap();
+    let (forge, marker) = fake_forge(&dir);
+    let out = verify_fix(&project, &forge, Some(&project), None);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(marker.exists(), "forge did not run: {stderr}");
+    let config = std::fs::read_to_string(dir.join("foundry-config-content.txt")).unwrap();
+    let config: toml::Value = toml::from_str(&config).unwrap();
+    let expected: toml::Value = toml::from_str(
+        r#"[profile.default]
+src = "contracts"
+evm_version = "cancun"
+via_ir = true
+fs_permissions = [{ access = "read", path = "./data" }]
+[profile.default.fuzz]
+runs = 7
+[profile.ci]
+optimizer_runs = 9
+[rpc_endpoints]
+mainnet = "${RPC_URL}"
+"#,
+    )
+    .unwrap();
+    assert_eq!(config, expected);
+    // Leaving a setting out can change the build, so it is said.
+    for name in [
+        "extends",
+        "solc",
+        "unknown_setting",
+        "fuzz.failure_persist_dir",
+        "vyper",
+    ] {
+        assert!(stdout.contains(name), "{name} is not named: {stdout}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Foundry reads settings from `forge-config:` comments too, `fs_permissions`
+/// among them.
+#[test]
+fn a_comment_that_changes_the_run_is_refused_in_every_tree() {
+    let comment =
+        "/// forge-config: default.fs_permissions = [{ access = \"read-write\", path = \"/\" }]";
+    for tree in ["root", "patched", "after the patch"] {
+        let dir = scratch("inline");
+        let project = dir.join("project");
+        let patched = dir.join("patched-tree");
+        std::fs::create_dir_all(patched.join("test")).unwrap();
+        let (forge, marker) = fake_forge(&dir);
+        let out = match tree {
+            "root" => {
+                std::fs::write(project.join("test/Poc.t.sol"), comment).unwrap();
+                verify_fix(&project, &forge, Some(&patched), None)
+            }
+            "patched" => {
+                std::fs::write(patched.join("test/Other.sol"), comment).unwrap();
+                verify_fix(&project, &forge, Some(&patched), None)
+            }
+            _ => {
+                let patch = scripted_patch(&dir, "add.diff", &[("test/New.sol", &[comment])]);
+                verify_fix(&project, &forge, None, Some(&patch))
+            }
+        };
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{tree}: {stderr}");
+        assert!(!marker.exists(), "{tree}: forge ran");
+        assert!(
+            stderr.contains("changes how the PoC is run"),
+            "{tree}: {stderr}"
+        );
+        assert!(stderr.contains(".sol:1"), "{tree}: {stderr}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn a_comment_that_sets_a_limit_is_accepted() {
+    let dir = scratch("inline-ok");
+    let project = dir.join("project");
+    std::fs::write(
+        project.join("test/Poc.t.sol"),
+        "/// forge-config: default.fuzz.runs = 5\n/// forge-config: ci.isolate = true\ncontract Poc {}\n",
+    )
+    .unwrap();
+    let (forge, marker) = fake_forge(&dir);
+    let out = verify_fix(&project, &forge, Some(&project), None);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(marker.exists(), "forge did not run: {stderr}");
     let _ = std::fs::remove_dir_all(&dir);
 }

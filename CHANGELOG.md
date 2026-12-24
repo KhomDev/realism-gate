@@ -8,6 +8,41 @@ may change in any minor release.
 
 ## [Unreleased]
 
+## [1.8.1] - 2026-12-24
+
+Patch release: a security fix for `verify-fix --allow-host`. No rule, severity,
+flag or default gate changed, and `check` is unchanged.
+
+### Security
+
+- **A project could run programs on your machine through `verify-fix`, although
+  its `foundry.toml` passed every check.** With `--allow-host`, a PoC project
+  could do it by inheriting `ffi` from a second config file, by naming a file in
+  the project as its Solidity or Vyper compiler, or by using the old `[default]`
+  section. A `forge-config:` comment could also give the test write access to
+  files outside the project. All of these work in 1.8.0; earlier versions with
+  `verify-fix` were not tested, and should be treated as affected. In a container
+  the same project could do this only inside the container.
+
+  `verify-fix` no longer runs forge with the project's config. It writes one that
+  carries over a list of allowed settings, and refuses a `forge-config:` comment
+  that sets anything else. `check` never runs forge and is not affected.
+
+  If you ran `verify-fix --allow-host` on a project you did not trust, treat that
+  machine as one that ran its code.
+
+### Changed
+
+- `verify-fix` names the `foundry.toml` settings it did not use. A project that
+  needs one of them to compile now fails with an error that lists it.
+
+### Not fixed
+
+- With `--allow-host`, a PoC can still read your environment variables, and any
+  file its `fs_permissions` name for reading, and it has the network. Fork PoCs
+  often take their RPC URL from a variable, so hiding them needs a new flag,
+  which a patch release does not add. Use a container for a PoC you do not trust.
+
 ## [1.8.0] - 2026-12-24
 
 Minor release, milestone "hidden pranks". **Two things to check before you
@@ -1689,7 +1724,8 @@ First release.
 - A pinned public-corpus benchmark (`scripts/bench-corpus.sh`,
   `bench/defihacklabs.json`, `docs/benchmark.md`), re-measured in CI.
 
-[Unreleased]: https://github.com/KhomDev/realism-gate/compare/v1.8.0...HEAD
+[Unreleased]: https://github.com/KhomDev/realism-gate/compare/v1.8.1...HEAD
+[1.8.1]: https://github.com/KhomDev/realism-gate/compare/v1.8.0...v1.8.1
 [1.8.0]: https://github.com/KhomDev/realism-gate/compare/v1.7.0...v1.8.0
 [1.7.0]: https://github.com/KhomDev/realism-gate/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/KhomDev/realism-gate/compare/v1.5.9...v1.6.0
