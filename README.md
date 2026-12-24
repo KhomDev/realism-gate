@@ -35,7 +35,7 @@ function test_attackerDrainsVault() public {
 <!-- BEGIN:first-example -->
 
 ```text
-realism-gate 1.7.0  ·  1 file  ·  1 suite  ·  1 test
+realism-gate 1.8.0  ·  1 file  ·  1 suite  ·  1 test
 
 test/StolenOwner.t.sol
   note   RG04 storage-write  test/StolenOwner.t.sol:22:9  StolenOwnerTest::test_attackerDrainsVault
@@ -82,7 +82,7 @@ makes. Each row is bound to evidence in the PoC and gets one of four statuses:
 <!-- BEGIN:example-claims -->
 
 ```text
-realism-gate 1.7.0  ·  1 file  ·  1 suite  ·  4 tests
+realism-gate 1.8.0  ·  1 file  ·  1 suite  ·  4 tests
 
 test/ShadowVault.t.sol
   note   RG03 deployer-is-attacker  test/ShadowVault.t.sol:57:26  ShadowVaultTest::test_healthyDistribution_shipsSurplus
@@ -223,7 +223,7 @@ The test deploys a vault and then drains it as admin, with `deal` writing the va
 <!-- BEGIN:example -->
 
 ```text
-realism-gate 1.7.0  ·  1 file  ·  1 suite  ·  1 test
+realism-gate 1.8.0  ·  1 file  ·  1 suite  ·  1 test
 
 test/VaultDrain.t.sol
   note   RG11 unpinned-fork  test/VaultDrain.t.sol:17:9  VaultDrainTest::test_attackerDrainsVault
@@ -297,7 +297,7 @@ Same rule ids, same output. Rust harnesses (solana-program-test, LiteSVM, Mollus
 <!-- BEGIN:example-rust -->
 
 ```text
-realism-gate 1.7.0  ·  1 file  ·  1 suite  ·  1 test
+realism-gate 1.8.0  ·  1 file  ·  1 suite  ·  1 test
 
 tests/vault_drain.rs
   note   RG11 unpinned-fork  tests/vault_drain.rs:21:15  vault_drain::test_attacker_drains_vault
@@ -349,7 +349,7 @@ shows why a rule exists and how it can be wrong.
 <!-- BEGIN:example-anchor -->
 
 ```text
-realism-gate 1.7.0  ·  1 file  ·  1 suite  ·  1 test
+realism-gate 1.8.0  ·  1 file  ·  1 suite  ·  1 test
 
 tests/vault-drain.ts
   note   RG11 unpinned-fork  tests/vault-drain.ts:13:21  vault::lets the attacker drain the vault
@@ -491,4 +491,4 @@ Releases follow [RELEASING.md](RELEASING.md): patch releases for fixes, at most 
 
 ## License
 
-MIT. See [LICENSE](LICENSE).
+MITNC-1.0 since 1.8.0: MIT with an exclusion for Anthropic, PBC and its affiliates. Versions up to 1.7.0 are MIT. See [LICENSE](LICENSE).
