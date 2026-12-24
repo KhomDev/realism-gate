@@ -2374,7 +2374,7 @@ dependencies = [
 
 [[package]]
 name = "realism-gate"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "clap",
  "proptest",
@@ -2463,7 +2463,7 @@ dependencies = [
 
 [[package]]
 name = "rg-exec"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -2545,7 +2545,7 @@ dependencies = [
 
 [[package]]
 name = "rg-render"
-version = "1.8.0"
+version = "1.8.1"
 dependencies = [
  "rg-ir",
  "rg-model",

@@ -87,8 +87,9 @@ There is no option to run on the host. Each run gets:
 
 The project's `foundry.toml` is not used. A new one is written with the settings
 a PoC needs to compile and run: paths, remappings, compiler and EVM version,
-optimizer, and block and account numbers. The rest is left out and named in the
-output. `ffi` and `fs_permissions` are always left out. A `forge-config:` comment
+optimizer, block and account numbers, and fuzz and invariant limits. The rest is
+left out and named in the output. `ffi`, `fs_permissions`, fork settings and
+`always_use_create_2_factory` are always left out. A `forge-config:` comment
 may set fuzz and invariant limits; any other one is refused.
 
 A container shares the kernel with your machine. For a PoC you believe to be

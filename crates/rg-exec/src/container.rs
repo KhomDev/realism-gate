@@ -5,13 +5,14 @@
 //! capabilities, a read-only file system and none of the caller's environment.
 //! It sees a copy of the project, read-only, and one empty directory for the
 //! compiler output. The project's `foundry.toml` is not used: a new one is
-//! written that carries over only the settings in [`settings`].
+//! written that carries over only the settings listed in `settings.rs`.
 
+use crate::settings::{self, Use};
 use crate::trace::{Artifact, Report, clean, read};
 use crate::{
     FORGE_STDERR_CAP, FORGE_STDOUT_CAP, TempDirs, VerifyError, copy_of, display_path,
-    forge_command, forge_program, new_temp_dir, normalized_key, read_config, refuse_dotenv,
-    spawn_with_retry, wait_forge,
+    forge_command, forge_program, new_temp_dir, read_config, refuse_dotenv, spawn_with_retry,
+    wait_forge,
 };
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
@@ -63,12 +64,12 @@ fn trace_inner(req: &TraceRequest) -> Result<TraceRun, VerifyError> {
         return Err(VerifyError(format!("`{}` is not an image name", req.image)));
     }
     let config = read_config(&req.root.join("foundry.toml"))?;
-    let (config, ignored_settings) = settings(config.as_ref());
+    let (config, ignored) = settings::settings(config.as_ref(), Use::Trace);
 
     let mut temps = TempDirs::default();
     let project = temps.push(copy_of(&req.root)?);
     refuse_dotenv(&project, "the copied project")?;
-    refuse_inline_config(&project, &project)?;
+    settings::refuse_inline_config(&project, "the copied project", Use::Trace)?;
     let config_path = project.join("foundry.toml");
     std::fs::write(&config_path, config)
         .map_err(|e| VerifyError(format!("{}: {e}", display_path(&config_path))))?;
@@ -107,7 +108,7 @@ fn trace_inner(req: &TraceRequest) -> Result<TraceRun, VerifyError> {
     })?;
     Ok(TraceRun {
         report,
-        ignored_settings,
+        ignored_settings: ignored.iter().map(|key| clean(key)).collect(),
     })
 }
 
@@ -309,193 +310,6 @@ fn poc_path(poc: &Path, root: &Path) -> Result<String, VerifyError> {
     Ok(path)
 }
 
-enum Setting {
-    /// `true` or `false`.
-    Flag,
-    /// An integer, or one written as a string (`"0x…"`, `"max"`).
-    Number,
-    /// One word, such as an EVM version.
-    Word,
-    /// A compiler version number.
-    Version,
-    /// A path inside the project.
-    Path,
-    Paths,
-    Texts,
-}
-
-/// The settings a PoC may need to compile and to run the way its author ran
-/// it. Nothing else in the project's config reaches forge.
-const SETTINGS: [(&str, Setting); 30] = [
-    ("src", Setting::Path),
-    ("test", Setting::Path),
-    ("script", Setting::Path),
-    ("libs", Setting::Paths),
-    ("remappings", Setting::Texts),
-    ("libraries", Setting::Texts),
-    ("solc", Setting::Version),
-    ("solc_version", Setting::Version),
-    ("auto_detect_solc", Setting::Flag),
-    ("evm_version", Setting::Word),
-    ("optimizer", Setting::Flag),
-    ("optimizer_runs", Setting::Number),
-    ("via_ir", Setting::Flag),
-    ("use_literal_content", Setting::Flag),
-    ("bytecode_hash", Setting::Word),
-    ("cbor_metadata", Setting::Flag),
-    ("isolate", Setting::Flag),
-    ("sender", Setting::Number),
-    ("tx_origin", Setting::Number),
-    ("initial_balance", Setting::Number),
-    ("chain_id", Setting::Number),
-    ("gas_limit", Setting::Number),
-    ("gas_price", Setting::Number),
-    ("code_size_limit", Setting::Number),
-    ("memory_limit", Setting::Number),
-    ("block_number", Setting::Number),
-    ("block_timestamp", Setting::Number),
-    ("block_gas_limit", Setting::Number),
-    ("block_coinbase", Setting::Number),
-    ("block_difficulty", Setting::Number),
-];
-
-/// Writes the config the run uses, and names what was left out.
-fn settings(config: Option<&toml::Value>) -> (String, Vec<String>) {
-    let mut out = String::from("[profile.default]\n");
-    let mut ignored = Vec::new();
-    let tables = config.and_then(toml::Value::as_table);
-    let profile = tables
-        .and_then(|t| t.get("profile"))
-        .and_then(|p| p.get("default"))
-        .and_then(toml::Value::as_table);
-    for (key, value) in profile.into_iter().flatten() {
-        // Foundry accepts several spellings of a key, `viaIR` among them.
-        let known = SETTINGS
-            .iter()
-            .find(|(name, _)| normalized_key(name) == normalized_key(key));
-        match known.and_then(|(name, kind)| Some((name, setting(kind, value)?))) {
-            Some((name, value)) => out.push_str(&format!("{name} = {value}\n")),
-            None => ignored.push(clean(key)),
-        }
-    }
-    for (key, value) in tables.into_iter().flatten() {
-        match (key.as_str(), value.as_table()) {
-            ("profile", Some(profiles)) => ignored.extend(
-                profiles
-                    .keys()
-                    .filter(|k| *k != "default")
-                    .map(|k| format!("profile.{}", clean(k))),
-            ),
-            // These never change what a test does.
-            ("fmt" | "doc" | "lint" | "etherscan", _) => {}
-            _ => ignored.push(clean(key)),
-        }
-    }
-    (out, ignored)
-}
-
-/// The value as TOML, or `None` when it is not of the expected kind.
-fn setting(kind: &Setting, value: &toml::Value) -> Option<String> {
-    // A JSON string without control characters is also a TOML basic string.
-    let quote = |s: &str| serde_json::to_string(s).ok();
-    let text = |v: &toml::Value| {
-        let s = v.as_str()?;
-        (s.len() <= 1000 && !s.chars().any(char::is_control)).then(|| s.to_string())
-    };
-    let path = |v: &toml::Value| {
-        let s = text(v)?;
-        let inside = Path::new(&s)
-            .components()
-            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
-        (inside && !s.contains(['\\', ':'])).then_some(s)
-    };
-    let word = |s: &str| {
-        !s.is_empty() && s.len() <= 80 && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-    };
-    let list = |each: &dyn Fn(&toml::Value) -> Option<String>| {
-        let items: Option<Vec<String>> =
-            value.as_array()?.iter().map(|v| quote(&each(v)?)).collect();
-        Some(format!("[{}]", items?.join(", ")))
-    };
-    match kind {
-        Setting::Flag => value.as_bool().map(|b| b.to_string()),
-        Setting::Number => match value.as_integer() {
-            Some(n) => Some(n.to_string()),
-            None => value.as_str().filter(|s| word(s)).and_then(quote),
-        },
-        Setting::Word => value.as_str().filter(|s| word(s)).and_then(quote),
-        Setting::Version => value.as_str().filter(|s| is_version(s)).and_then(quote),
-        Setting::Path => quote(&path(value)?),
-        Setting::Paths => list(&path),
-        Setting::Texts => list(&text),
-    }
-}
-
-/// Exactly `major.minor.patch`.
-fn is_version(text: &str) -> bool {
-    let parts: Vec<&str> = text.split('.').collect();
-    parts.len() == 3
-        && parts
-            .iter()
-            .all(|p| (1..=3).contains(&p.len()) && p.bytes().all(|b| b.is_ascii_digit()))
-}
-
-/// Foundry also reads settings from `forge-config:` comments. Only the fuzz and
-/// invariant limits are accepted there; any other one is refused, because the
-/// PoC would be choosing how it is run.
-fn refuse_inline_config(dir: &Path, root: &Path) -> Result<(), VerifyError> {
-    const PREFIX: &str = "forge-config:";
-    let fail = |path: &Path, e: std::io::Error| VerifyError(format!("{}: {e}", display_path(path)));
-    for entry in std::fs::read_dir(dir).map_err(|e| fail(dir, e))? {
-        let entry = entry.map_err(|e| fail(dir, e))?;
-        let path = entry.path();
-        if entry.file_type().map_err(|e| fail(&path, e))?.is_dir() {
-            refuse_inline_config(&path, root)?;
-            continue;
-        }
-        let bytes = std::fs::read(&path).map_err(|e| fail(&path, e))?;
-        if !bytes.windows(PREFIX.len()).any(|w| w == PREFIX.as_bytes()) {
-            continue;
-        }
-        let text = String::from_utf8_lossy(&bytes);
-        for (number, line) in text.split(['\n', '\r']).enumerate() {
-            if let Some((_, setting)) = line.split_once(PREFIX)
-                && !is_limit(setting)
-            {
-                let shown = path.strip_prefix(root).unwrap_or(&path);
-                return Err(VerifyError(format!(
-                    "{}:{}: the comment `{PREFIX}{}` changes how the PoC is run. trace accepts only \
-                     fuzz and invariant limits there; remove it and run again",
-                    clean(&shown.to_string_lossy().replace('\\', "/")),
-                    number + 1,
-                    clean(setting)
-                )));
-            }
-        }
-    }
-    Ok(())
-}
-
-/// `default.fuzz.runs = 500`, with an optional end of comment.
-fn is_limit(text: &str) -> bool {
-    let text = text.trim();
-    let text = text.strip_suffix("*/").unwrap_or(text).trim();
-    let Some((key, value)) = text.split_once('=') else {
-        return false;
-    };
-    let word = |s: &str| {
-        !s.is_empty()
-            && s.bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-    };
-    let value = value.trim();
-    let parts: Vec<&str> = key.trim().split('.').collect();
-    let simple = matches!(value, "true" | "false")
-        || !value.is_empty() && value.bytes().all(|b| b.is_ascii_digit() || b == b'_');
-    simple
-        && matches!(parts.as_slice(), [profile, "fuzz" | "invariant", name] if word(profile) && word(name))
-}
-
 /// The contracts forge compiled. The directory was written inside the
 /// container, so links are not followed and the amount read is bounded.
 fn artifacts(out: &Path) -> Result<Vec<Artifact>, VerifyError> {
@@ -533,108 +347,58 @@ fn artifacts(out: &Path) -> Result<Vec<Artifact>, VerifyError> {
 mod tests {
     use super::*;
 
-    fn written(config: &str) -> (String, Vec<String>) {
-        settings(Some(&toml::from_str(config).unwrap()))
-    }
-
+    /// The list itself is tested in `settings.rs`; this is what differs here.
     #[test]
-    fn only_listed_settings_reach_forge() {
-        let (config, ignored) = written(
-            r#"
+    fn trace_leaves_out_what_its_container_cannot_use_or_would_misread() {
+        let config = r#"
             [profile.default]
             src = "contracts"
-            libs = ["lib", "vendor"]
-            remappings = ["@oz/=lib/oz/"]
-            solc = "0.8.30"
             viaIR = true
-            optimizer_runs = 200
-            sender = "0x00000000000000000000000000000000000a11ce"
-            ffi = true
-            fs_permissions = [{ access = "read-write", path = "/" }]
-            something_new = 1
+            eth_rpc_url = "https://example.invalid"
+            fork_block_number = 1
+            fs_permissions = [{ access = "read", path = "." }]
+            alwaysUseCreate2Factory = true
             [profile.ci]
-            ffi = true
             [rpc_endpoints]
             mainnet = "https://example.invalid"
-            [fmt]
-            line_length = 100
-            "#,
-        );
+        "#;
+        let config: toml::Value = toml::from_str(config).unwrap();
+        let (written, ignored) = settings::settings(Some(&config), Use::Trace);
+        // `ci` stays: forge refuses a comment that names an unknown profile.
+        let expected = "[profile.default]\nsrc = \"contracts\"\nvia_ir = true\n[profile.ci]\n";
         assert_eq!(
-            config.lines().collect::<std::collections::BTreeSet<_>>(),
-            [
-                "[profile.default]",
-                "src = \"contracts\"",
-                "libs = [\"lib\", \"vendor\"]",
-                "remappings = [\"@oz/=lib/oz/\"]",
-                "solc = \"0.8.30\"",
-                "via_ir = true",
-                "optimizer_runs = 200",
-                "sender = \"0x00000000000000000000000000000000000a11ce\"",
-            ]
-            .into()
+            toml::from_str::<toml::Value>(&written).unwrap(),
+            toml::from_str::<toml::Value>(expected).unwrap()
         );
-        let ignored: std::collections::BTreeSet<_> = ignored.iter().map(String::as_str).collect();
+        let ignored: Vec<&str> = ignored.iter().map(String::as_str).collect();
         assert_eq!(
             ignored,
             [
-                "ffi",
+                "alwaysUseCreate2Factory",
+                "eth_rpc_url",
+                "fork_block_number",
                 "fs_permissions",
-                "something_new",
-                "profile.ci",
                 "rpc_endpoints"
             ]
-            .into()
         );
-        assert_eq!(settings(None).0, "[profile.default]\n");
     }
 
     #[test]
-    fn a_setting_of_the_wrong_kind_is_left_out() {
-        for line in [
-            "src = \"../elsewhere\"",
-            "src = \"/etc\"",
-            "libs = [\"lib\", \"../../x\"]",
-            "solc = \"latest\"",
-            "solc = \"0.8\"",
-            "optimizer = \"yes\"",
-            "evm_version = \"cancun\\nffi = true\"",
-            "remappings = [\"a=b\\nffi = true\"]",
-        ] {
-            let (config, ignored) = written(&format!("[profile.default]\n{line}"));
-            assert_eq!(config, "[profile.default]\n", "{line}");
-            assert_eq!(ignored.len(), 1, "{line}");
-        }
-    }
-
-    #[test]
-    fn comments_may_set_limits_only() {
-        for ok in [
-            " default.fuzz.runs = 500",
-            " ci.invariant.fail_on_revert = true */",
-            "default.fuzz.max-test-rejects=1_000",
-        ] {
-            assert!(is_limit(ok), "{ok}");
-        }
-        for bad in [
-            " default.ffi = true",
-            " default.isolate = true",
-            " default.fuzz.runs = 1\", x = 2",
-            " default.fuzz.failure_persist_dir = \"/out\"",
-            " default.\"fuzz\".runs = 1",
-            " default.fuzz = { runs = 1 }",
-            "",
-        ] {
-            assert!(!is_limit(bad), "{bad}");
-        }
+    fn a_traced_comment_may_set_limits_only() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("test")).unwrap();
         let file = dir.path().join("test/A.t.sol");
-        std::fs::write(&file, "/// forge-config: default.fuzz.runs = 5\n").unwrap();
-        refuse_inline_config(dir.path(), dir.path()).unwrap();
-        std::fs::write(&file, "\n/// forge-config: default.isolate = true\n").unwrap();
-        let e = refuse_inline_config(dir.path(), dir.path()).unwrap_err().0;
-        assert!(e.starts_with("test/A.t.sol:2: "), "{e}");
+        let check = |comment: &str| {
+            std::fs::write(&file, format!("\n/// forge-config: {comment}\n")).unwrap();
+            settings::refuse_inline_config(dir.path(), "the copied project", Use::Trace)
+        };
+        check("default.fuzz.runs = 5").unwrap();
+        check("ci.fuzz.max-test-rejects=1_000").unwrap();
+        for bad in ["default.isolate = true", "default.evm_version = \"cancun\""] {
+            let e = check(bad).unwrap_err().0;
+            assert!(e.contains("test/A.t.sol:2: "), "{e}");
+            assert!(e.contains("trace accepts only"), "{e}");
+        }
     }
 
     #[test]

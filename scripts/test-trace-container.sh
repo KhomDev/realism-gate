@@ -55,6 +55,14 @@ sed -i 's|^    function test_read|    /// forge-config: default.isolate = true\n
 expect "a comment cannot change how the PoC is run" 2 "$work/inline" test/Escape.t.sol \
   '"Escape.t.sol" in err and "changes how the PoC is run" in err'
 
+# Forge refuses a comment that names a profile its config does not have.
+cp -r "$project" "$work/profiles"
+printf '\n[profile.default.fuzz]\nruns = 5\n[profile.ci]\noptimizer_runs = 9\n' >>"$work/profiles/foundry.toml"
+sed -i '0,/^    function test_/s||    /// forge-config: ci.fuzz.runs = 4\n&|' "$work/profiles/test/Honest.t.sol"
+grep -q "forge-config: ci" "$work/profiles/test/Honest.t.sol"
+expect "a comment for another profile is accepted" 0 "$work/profiles" test/Honest.t.sol \
+  'len(t) == 6 and r["verdict"] == "nothing_found" and r["ignored_settings"] == []'
+
 if [ -n "$(docker ps -aq --filter name=realism-gate-)" ]; then
   echo "FAIL  a container was left behind"
   failed=1
