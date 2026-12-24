@@ -85,7 +85,7 @@ makes. Each row is bound to evidence in the PoC and gets one of four statuses:
 realism-gate 1.8.1  ·  1 file  ·  1 suite  ·  4 tests
 
 test/ShadowVault.t.sol
-  note   RG03 deployer-is-attacker  test/ShadowVault.t.sol:42:26  ShadowVaultTest::test_healthyDistribution_shipsSurplus
+  note   RG03 deployer-is-attacker  test/ShadowVault.t.sol:57:26  ShadowVaultTest::test_healthyDistribution_shipsSurplus
          3 call(s) in the exploit run as the test contract, which deployed `sheet`
          (BalanceSheet). None of them is named like an access-controlled function, so this is
          the ordinary local-deployment pattern, not evidence the attacker used a privilege. It
@@ -95,7 +95,7 @@ test/ShadowVault.t.sol
          before the exploit steps, or transfer ownership to a dedicated owner in `setUp()`.
          measured solidity not yet measured on fresh data; floor allows note; raised note, shipped note
 
-  note   RG03 deployer-is-attacker  test/ShadowVault.t.sol:51:25  ShadowVaultTest::test_negativeControl_distributesWithoutShadowVault
+  note   RG03 deployer-is-attacker  test/ShadowVault.t.sol:68:25  ShadowVaultTest::test_negativeControl_distributesWithoutShadowVault
          3 call(s) in the exploit run as the test contract, which deployed `sheet`
          (BalanceSheet). None of them is named like an access-controlled function, so this is
          the ordinary local-deployment pattern, not evidence the attacker used a privilege. It
@@ -105,7 +105,7 @@ test/ShadowVault.t.sol
          before the exploit steps, or transfer ownership to a dedicated owner in `setUp()`.
          measured solidity not yet measured on fresh data; floor allows note; raised note, shipped note
 
-  note   RG03 deployer-is-attacker  test/ShadowVault.t.sol:61:9  ShadowVaultTest::test_shadowDrawBlocksDistribution
+  note   RG03 deployer-is-attacker  test/ShadowVault.t.sol:81:9  ShadowVaultTest::test_shadowDrawBlocksDistribution
          2 call(s) in the exploit run as the test contract, which deployed `sheet`
          (BalanceSheet), `vault` (VaultEngine). None of them is named like an access-controlled
          function, so this is the ordinary local-deployment pattern, not evidence the attacker
@@ -116,7 +116,7 @@ test/ShadowVault.t.sol
          before the exploit steps, or transfer ownership to a dedicated owner in `setUp()`.
          measured solidity not yet measured on fresh data; floor allows note; raised note, shipped note
 
-  note   RG03 deployer-is-attacker  test/ShadowVault.t.sol:89:26  ShadowVaultTest::test_psmDepositBlocked
+  note   RG03 deployer-is-attacker  test/ShadowVault.t.sol:111:26  ShadowVaultTest::test_psmDepositBlocked
          1 call(s) in the exploit run as the test contract, which deployed `vault`
          (VaultEngine). None of them is named like an access-controlled function, so this is the
          ordinary local-deployment pattern, not evidence the attacker used a privilege. It is a
@@ -226,7 +226,7 @@ The test deploys a vault and then drains it as admin, with `deal` writing the va
 realism-gate 1.8.1  ·  1 file  ·  1 suite  ·  1 test
 
 test/VaultDrain.t.sol
-  note   RG11 unpinned-fork  test/VaultDrain.t.sol:15:9  VaultDrainTest::test_attackerDrainsVault
+  note   RG11 unpinned-fork  test/VaultDrain.t.sol:17:9  VaultDrainTest::test_attackerDrainsVault
          The fork has no block number, so it runs against the chain as it is today. Balances,
          prices and the bug itself can change before a triager runs it.
          ↳ vm.createSelectFork(vm.envString("RPC_URL"))
@@ -234,7 +234,7 @@ test/VaultDrain.t.sol
          block is representative.
          measured solidity not yet measured on fresh data; floor allows note; raised warn, shipped note
 
-  note   RG02 privileged-step-in-exploit  test/VaultDrain.t.sol:22:9  VaultDrainTest::test_attackerDrainsVault
+  note   RG02 privileged-step-in-exploit  test/VaultDrain.t.sol:24:9  VaultDrainTest::test_attackerDrainsVault
          The exploit runs a step as `admin`: the name `admin` reads as the `admin` role. An
          attacker cannot sign as this address. Moving the prank into setUp() does not make it
          the attacker's action; a prank there next to a direct storage write is RG19. Declare
@@ -244,7 +244,7 @@ test/VaultDrain.t.sol
          → Do not hide the prank in `setUp()`.
          measured solidity not yet measured on fresh data; floor allows note; raised warn, shipped note
 
-  note   RG06 balance-injection  test/VaultDrain.t.sol:26:9  VaultDrainTest::test_attackerDrainsVault
+  note   RG06 balance-injection  test/VaultDrain.t.sol:28:9  VaultDrainTest::test_attackerDrainsVault
          deal() sets the `token` balance of `vault` (Vault) in the exploit. It transfers nothing
          and overwrites the balance the contract had, so its internal accounting never sees it.
          Fund the attacker and transfer instead.
@@ -252,7 +252,7 @@ test/VaultDrain.t.sol
          → Fund the attacker with `deal`, then `transfer` from the attacker to the contract.
          measured solidity not yet measured on fresh data; floor allows note; raised error, shipped note
 
-  note   RG10 no-baseline  test/VaultDrain.t.sol:31:9  VaultDrainTest::test_attackerDrainsVault
+  note   RG10 no-baseline  test/VaultDrain.t.sol:33:9  VaultDrainTest::test_attackerDrainsVault
          The asserted value `token.balanceOf(attacker)` is read only after the attack. Without a
          before-value the test cannot tell a gain from a balance that was already there.
          ↳ assertGt(token.balanceOf(attacker), 0)

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 pragma solidity ^0.8.20;
 
+/// A vault with no bug: only the owner can sweep it.
 contract Vault {
     mapping(address => uint256) public shares;
     address public owner = msg.sender;

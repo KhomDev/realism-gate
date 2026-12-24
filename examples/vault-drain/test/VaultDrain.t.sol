@@ -5,6 +5,8 @@ import {Test} from "forge-std/Test.sol";
 import {Vault} from "src/Vault.sol";
 import {IERC20} from "src/interfaces/IERC20.sol";
 
+/// A PoC of the kind that passes `forge test` and still fails triage.
+/// Every line realism-gate flags here is something a triager would ask about.
 contract VaultDrainTest is Test {
     Vault vault;
     IERC20 token;

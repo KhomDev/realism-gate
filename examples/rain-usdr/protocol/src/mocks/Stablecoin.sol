@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: MIT
 pragma solidity 0.8.24;
 
+/// A minimal ERC-20 stand-in for the program's own mock stablecoin. The PoC
+/// uses it exactly as the case study's harness did: mint to a user, approve,
+/// transfer. It is not the code under review.
 contract Stablecoin {
     string public name;
     string public symbol;
