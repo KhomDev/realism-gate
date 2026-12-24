@@ -505,10 +505,7 @@ fn sender_switch_target<'p>(callee: &'p Expr, args: &'p [Expr]) -> Option<&'p Ex
         ExprKind::Member(base, method) => {
             base.as_ident()
                 .is_some_and(|r| CHEAT_RECEIVERS.contains(&r))
-                && matches!(
-                    method.as_str(),
-                    "prank" | "hoax" | "startHoax" | "changePrank"
-                )
+                && switches(method)
         }
         ExprKind::Ident(name) => matches!(name.as_str(), "hoax" | "startHoax" | "changePrank"),
         _ => false,

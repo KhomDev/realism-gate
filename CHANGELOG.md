@@ -23,6 +23,14 @@ may change in any minor release.
   unmeasured.
   To keep the old result: `--severity RG02=warn`.
 
+### Fixed
+
+- **RG02 sees `vm.startPrank(owner)` inside a contract the PoC defines.**
+  `vm.prank`, `hoax`, `startHoax` and `changePrank` there were read, but
+  `startPrank` was left out, so the step raised nothing. **This is a
+  rule-behaviour change**: RG02 can now fire on such a test. It raises warn, so
+  the default gate still passes.
+
 ### Library API
 
 - `rg_model::cheatcall::is_low_level` is new.
