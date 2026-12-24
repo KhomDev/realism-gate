@@ -76,6 +76,20 @@ fn cheat_address(e: &Expr, resolve: Resolve<'_, '_>, depth: usize) -> bool {
     }
 }
 
+/// Whether the call is written `target.call(data)` or a variant of it, so the
+/// function it runs is in the payload and not in the text of the call.
+/// `functionCall(target, data)` as a library function is left alone; the
+/// attached form `target.functionCall(data)` reads like `target.call`.
+pub fn is_low_level(callee: &Expr) -> bool {
+    matches!(
+        &callee.kind,
+        ExprKind::Member(_, how) if matches!(
+            how.as_str(),
+            "call" | "staticcall" | "delegatecall" | "functionCall" | "functionStaticCall"
+        )
+    )
+}
+
 /// The cheatcode a low-level call runs: its name and arguments, or
 /// [`UNREADABLE`]. `None` when the call does not go to the cheatcode address.
 pub fn low_level<'p>(
@@ -83,15 +97,10 @@ pub fn low_level<'p>(
     args: &'p [Expr],
     resolve: Resolve<'_, 'p>,
 ) -> Option<(String, &'p [Expr])> {
-    let ExprKind::Member(base, how) = &callee.kind else {
+    let ExprKind::Member(base, _) = &callee.kind else {
         return None;
     };
-    // `functionCall(target, data)` as a library function is left alone; the
-    // attached form `target.functionCall(data)` reads like `target.call`.
-    if !matches!(
-        how.as_str(),
-        "call" | "staticcall" | "delegatecall" | "functionCall" | "functionStaticCall"
-    ) {
+    if !is_low_level(callee) {
         return None;
     }
     let payload = args.first().and_then(|a| payload(a, resolve, 0));

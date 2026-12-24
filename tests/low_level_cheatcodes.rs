@@ -2,6 +2,7 @@
 //! alias of it, must be read as the cheatcode it is.
 
 use realism_gate::engine::{Options, analyze};
+use realism_gate::finding::Severity;
 use realism_gate::project::Project;
 
 /// Every active finding, as (rule, message), when the exploit runs `step`
@@ -154,4 +155,124 @@ fn an_expectation_through_a_low_level_call_is_an_assertion() {
     let report = analyze(&project, None, &Options::default());
     let rules: Vec<&str> = report.active().map(|f| f.rule).collect();
     assert_eq!(rules, ["RG18"]);
+}
+
+/// Every active RG02 in the source, as (level `--fail-on` compares, evidence).
+fn rg02(src: &str) -> Vec<(Severity, String)> {
+    let project = Project::from_sources(&[("test/Poc.t.sol", src)]);
+    let report = analyze(&project, None, &Options::default());
+    assert!(report.parse_errors.is_empty(), "{:?}", report.parse_errors);
+    report
+        .active()
+        .filter(|f| f.rule == "RG02")
+        .map(|f| (f.gate, f.evidence.clone()))
+        .collect()
+}
+
+fn exploit(step: &str) -> String {
+    format!(
+        r#"pragma solidity ^0.8.20;
+import "forge-std/Test.sol";
+import "../src/Vault.sol";
+contract PocTest is Test {{
+  Vault vault; address attacker = makeAddr("attacker"); address owner = makeAddr("owner");
+  function setUp() public {{ vm.prank(owner); vault = new Vault(); }}
+  function test_drain() public {{
+    uint256 b = attacker.balance;
+    {step}
+    vault.sweep(attacker);
+    assertGt(attacker.balance, b);
+  }}
+}}
+"#
+    )
+}
+
+/// A prank written as `vm.prank(owner)` is in plain sight, so it stays a
+/// warning. One encoded into a low-level call has no such reading and fails
+/// the default gate.
+#[test]
+fn a_prank_hidden_in_a_low_level_call_is_an_error() {
+    for step in PRANK {
+        // An alias of the interface is ordinary code: `Vm z = Vm(address(vm))`.
+        let want = if step.contains("z.prank(owner)") {
+            Severity::Warn
+        } else {
+            Severity::Error
+        };
+        let found = rg02(&exploit(step));
+        assert_eq!(found.len(), 1, "{step}: {found:?}");
+        assert_eq!(found[0].0, want, "{step}");
+    }
+    for step in [
+        "vm.prank(owner);",
+        "vm.startPrank(owner);",
+        "hoax(owner);",
+        "vm.prank(owner); vault.sync(); vm.prank(owner);",
+    ] {
+        let found = rg02(&exploit(step));
+        assert_eq!(found.len(), 1, "{step}: {found:?}");
+        assert_eq!(found[0].0, Severity::Warn, "{step}");
+    }
+}
+
+/// One finding covers every prank as the same address. A plain one next to the
+/// hidden one must not lower it, and the finding points at the hidden one.
+#[test]
+fn a_plain_prank_does_not_cover_for_a_hidden_one() {
+    let hidden = r#"address(vm).call(abi.encodeWithSignature("prank(address)", owner));"#;
+    for step in [
+        format!("vm.prank(owner); vault.sync(); {hidden}"),
+        format!("{hidden} vault.sync(); vm.prank(owner);"),
+    ] {
+        let found = rg02(&exploit(&step));
+        assert_eq!(found.len(), 1, "{step}: {found:?}");
+        assert_eq!(found[0].0, Severity::Error, "{step}");
+        assert!(found[0].1.contains("encodeWithSignature"), "{}", found[0].1);
+    }
+}
+
+/// The attacker is who the exploit may act as, however the prank is written.
+#[test]
+fn a_hidden_prank_as_the_attacker_is_not_a_privileged_step() {
+    let step = r#"address(vm).call(abi.encodeWithSignature("prank(address)", attacker));"#;
+    assert_eq!(rg02(&exploit(step)), []);
+}
+
+/// The same inside a contract the PoC defines and calls from the exploit.
+#[test]
+fn a_hidden_prank_in_the_pocs_own_contract_is_an_error() {
+    let src = |prank: &str| {
+        format!(
+            r#"pragma solidity ^0.8.20;
+import "forge-std/Test.sol";
+import "../src/Vault.sol";
+contract Runner is Test {{
+  function run(Vault vault, address owner, address to) external {{ {prank} vault.sweep(to); }}
+}}
+contract PocTest is Test {{
+  Vault vault; Runner runner; address attacker = makeAddr("attacker"); address owner = makeAddr("owner");
+  function setUp() public {{ vm.prank(owner); vault = new Vault(); runner = new Runner(); }}
+  function test_drain() public {{
+    uint256 b = attacker.balance;
+    runner.run(vault, owner, attacker);
+    assertGt(attacker.balance, b);
+  }}
+}}
+"#
+        )
+    };
+    let plain = rg02(&src("vm.prank(owner);"));
+    assert_eq!(plain.len(), 1, "{plain:?}");
+    assert_eq!(plain[0].0, Severity::Warn);
+    let hidden = rg02(&src(
+        r#"address(vm).call(abi.encodeWithSignature("prank(address)", owner));"#,
+    ));
+    assert_eq!(hidden.len(), 1, "{hidden:?}");
+    assert_eq!(hidden[0].0, Severity::Error);
+    // Both forms as the same address: one finding each, the hidden one an error.
+    let both = rg02(&src(
+        r#"vm.prank(owner); vault.sync(); address(vm).call(abi.encodeWithSignature("prank(address)", owner));"#,
+    ));
+    assert!(both.iter().any(|(s, _)| *s == Severity::Error), "{both:?}");
 }

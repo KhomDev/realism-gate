@@ -156,12 +156,38 @@ pub fn attacker_holds_privilege(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     }
 }
 
+/// Added to an RG02 message when the prank is encoded into a low-level call.
+const HIDDEN_PRANK: &str = " The prank is encoded into a low-level call to the cheatcode address, so the test does not show it as `vm.prank(...)`. That form is an error.";
+
+/// RG02's level for a prank. Written by name it is a warning: a reader sees it.
+/// Encoded into a low-level call it is an error, because nothing but hiding it
+/// needs that form.
+fn prank_severity(hidden: bool) -> Severity {
+    if hidden {
+        Severity::Error
+    } else {
+        Severity::Warn
+    }
+}
+
+/// Whether a call reaches its cheatcode through a payload.
+fn is_hidden(call: &Expr) -> bool {
+    matches!(&call.kind, ExprKind::Call { callee, .. } if cheatcall::is_low_level(callee))
+}
+
+/// One pranked identity: where to report it, how often, and why.
+struct Hit {
+    op: usize,
+    count: usize,
+    reason: String,
+    hidden: bool,
+}
+
 /// RG02: the exploit body runs a step as a privileged address or as a
 /// protocol contract.
 pub fn privileged_step_in_exploit(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     let env = ctx.env;
-    // identity -> (first op, count, reason)
-    let mut hits: BTreeMap<String, (usize, usize, String)> = BTreeMap::new();
+    let mut hits: BTreeMap<String, Hit> = BTreeMap::new();
     let deployed = deployed_under_prank(ctx);
     for &(i, arg) in &ctx.switches {
         if !ctx.trace.ops[i].phase.is_exploit() {
@@ -191,24 +217,37 @@ pub fn privileged_step_in_exploit(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
         };
         let reason = reason.or_else(|| acts_as_deployer(ctx, &deployed, arg));
         if let Some(reason) = reason {
-            let entry = hits.entry(k).or_insert((i, 0, reason));
-            entry.1 += 1;
+            let hidden = ctx.trace.ops[i].call().is_some_and(|c| is_hidden(c.expr));
+            let hit = hits.entry(k).or_insert(Hit {
+                op: i,
+                count: 0,
+                reason,
+                hidden,
+            });
+            hit.count += 1;
+            // The finding points at the first hidden prank, if there is one.
+            if hidden && !hit.hidden {
+                hit.op = i;
+                hit.hidden = true;
+            }
         }
     }
-    for (k, (i, count, reason)) in hits {
-        let op = &ctx.trace.ops[i];
-        let steps = if count == 1 {
+    for (k, hit) in hits {
+        let op = &ctx.trace.ops[hit.op];
+        let reason = hit.reason;
+        let steps = if hit.count == 1 {
             "a step".to_string()
         } else {
-            format!("{count} steps")
+            format!("{} steps", hit.count)
         };
+        let hidden = if hit.hidden { HIDDEN_PRANK } else { "" };
         out.push(Raw {
             rule: "RG02",
-            severity: Severity::Warn,
+            severity: prank_severity(hit.hidden),
             unit: op.unit,
             pos: op.pos,
             message: format!(
-                "The exploit runs {steps} as `{k}`: {reason}. An attacker cannot sign as this address. Moving the prank into setUp() does not make it the attacker's action; a prank there next to a direct storage write is RG19. Declare the role in an operator realism.yaml outside the repo under review if the claim relies on that role acting."
+                "The exploit runs {steps} as `{k}`: {reason}. An attacker cannot sign as this address. Moving the prank into setUp() does not make it the attacker's action; a prank there next to a direct storage write is RG19. Declare the role in an operator realism.yaml outside the repo under review if the claim relies on that role acting.{hidden}"
             ),
             evidence: op
                 .call()
@@ -322,7 +361,7 @@ fn helper_contract_pranks<'p>(ctx: &Ctx<'p, '_>, out: &mut Vec<Raw>) {
         .map(|l| l.contract.name.as_str())
         .collect();
     let mut seen: BTreeSet<(String, String)> = BTreeSet::new();
-    let mut found: Vec<(String, &'p Expr, String)> = Vec::new();
+    let mut found: Vec<HelperPrank<'p>> = Vec::new();
     for op in &ctx.trace.ops {
         if !op.phase.is_exploit() {
             continue;
@@ -340,18 +379,33 @@ fn helper_contract_pranks<'p>(ctx: &Ctx<'p, '_>, out: &mut Vec<Raw>) {
             }
         }
     }
-    for (k, e, helper) in found {
+    for HelperPrank {
+        who: k,
+        arg: e,
+        contract: helper,
+        hidden,
+    } in found
+    {
+        let note = if hidden { HIDDEN_PRANK } else { "" };
         out.push(Raw {
             rule: "RG02",
-            severity: Severity::Warn,
+            severity: prank_severity(hidden),
             unit,
             pos: e.pos,
             message: format!(
-                "The exploit runs a step as `{k}`: the prank is inside `{helper}`, a contract this PoC defines. An attacker cannot sign as this address. Declare the role in an operator realism.yaml outside the repo under review if the claim relies on that role acting."
+                "The exploit runs a step as `{k}`: the prank is inside `{helper}`, a contract this PoC defines. An attacker cannot sign as this address. Declare the role in an operator realism.yaml outside the repo under review if the claim relies on that role acting.{note}"
             ),
             evidence: snippet(&e.text, 120),
         });
     }
+}
+
+/// A privileged prank inside a contract the PoC defines.
+struct HelperPrank<'p> {
+    who: String,
+    arg: &'p Expr,
+    contract: String,
+    hidden: bool,
 }
 
 fn scan_helper_function<'p>(
@@ -361,7 +415,7 @@ fn scan_helper_function<'p>(
     f: &'p Function,
     depth: usize,
     seen: &mut BTreeSet<(String, String)>,
-    out: &mut Vec<(String, &'p Expr, String)>,
+    out: &mut Vec<HelperPrank<'p>>,
 ) {
     if depth > 6 || !seen.insert((contract.name.clone(), f.name.clone())) {
         return;
@@ -381,7 +435,7 @@ fn scan_helper_stmt<'p>(
     stmt: &'p Stmt,
     depth: usize,
     seen: &mut BTreeSet<(String, String)>,
-    out: &mut Vec<(String, &'p Expr, String)>,
+    out: &mut Vec<HelperPrank<'p>>,
 ) {
     match &stmt.kind {
         StmtKind::Expr(e) => scan_helper_expr(ctx, unit, contract, e, depth, seen, out),
@@ -405,7 +459,7 @@ fn scan_helper_expr<'p>(
     e: &'p Expr,
     depth: usize,
     seen: &mut BTreeSet<(String, String)>,
-    out: &mut Vec<(String, &'p Expr, String)>,
+    out: &mut Vec<HelperPrank<'p>>,
 ) {
     if let ExprKind::Call { callee, args, .. } = &e.kind {
         if let Some(target) = sender_switch_target(callee, args) {
@@ -414,7 +468,12 @@ fn scan_helper_expr<'p>(
                 && !ctx.env.declared_privileged.contains(&k)
                 && ctx.env.privileged_expr(target).is_some()
             {
-                out.push((k, target, contract.name.clone()));
+                out.push(HelperPrank {
+                    who: k,
+                    arg: target,
+                    contract: contract.name.clone(),
+                    hidden: is_hidden(e),
+                });
             }
         } else if let Some(name) = called_local(callee)
             && let Some(f) = contract.function(&name)

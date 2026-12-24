@@ -171,7 +171,7 @@
       }
     },
     "severity": "warn",
-    "severity_note": "warn; silenced only by an operator realism.yaml outside the repo under review",
+    "severity_note": "warn; error when the prank is encoded into a low-level call to the cheatcode address; silenced only by an operator realism.yaml outside the repo under review",
     "slug": "privileged-step-in-exploit",
     "summary": "The test body pranks as an address that reads as a role (owner, admin, keeper, ...) or impersonates a protocol contract.",
     "title": "A step in the exploit runs as a privileged address",

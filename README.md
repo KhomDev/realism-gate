@@ -403,7 +403,7 @@ shows why a rule exists and how it can be wrong.
 | Rule | Severity | Fires when |
 |---|---|---|
 | [RG01](docs/rules/RG01.md) `attacker-holds-privilege` | error | the harness grants the attacker a role |
-| [RG02](docs/rules/RG02.md) `privileged-step-in-exploit` | warn | the exploit pranks as a role or a protocol contract |
+| [RG02](docs/rules/RG02.md) `privileged-step-in-exploit` | warn (error if hidden) | the exploit pranks as a role or a protocol contract; error when the prank is encoded into a low-level call |
 | [RG03](docs/rules/RG03.md) `deployer-is-attacker` | warn, or note | the deployer calls the protocol; warn only if the call looks access-controlled |
 | [RG04](docs/rules/RG04.md) `storage-write` | error | `vm.store` writes a contract under review |
 | [RG05](docs/rules/RG05.md) `code-replacement` | warn | `vm.etch` replaces a dependency |

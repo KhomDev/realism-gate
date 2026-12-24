@@ -2569,8 +2569,8 @@
         "json"
       ],
       "exit": 0,
-      "stdout_sha256": "16f42bcf88121871eec892fb36add56f261aa68b8d29e0633c6bddcba374a0a2",
-      "stdout_bytes": 37009,
+      "stdout_sha256": "24f449bf4dbcc31107656f174540774b6940e531c629c3548cd0e81def48723a",
+      "stdout_bytes": 37089,
       "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
       "stderr_bytes": 0,
       "compare_stderr": true
