@@ -238,6 +238,50 @@ contract HelperTest is Test {{\n\
 }
 
 #[test]
+fn every_way_to_switch_sender_in_a_helper_contract_is_reported() {
+    // INPUT: the helper of the test above, with each sender switch forge-std
+    // has. SHOULD: RG02 for the privileged `owner`, nothing for the attacker.
+    // WAS: `vm.startPrank(owner)` raised nothing.
+    for switch in [
+        "vm.prank(WHO);",
+        "vm.prank(WHO, WHO);",
+        "vm.startPrank(WHO);",
+        "vm.startPrank(WHO, WHO);",
+        "hoax(WHO);",
+        "startHoax(WHO);",
+        "vm.changePrank(WHO);",
+        "changePrank(WHO);",
+    ] {
+        for (who, want) in [("owner", true), ("attacker", false)] {
+            let step = switch.replace("WHO", who);
+            let s = Scratch::new("switch");
+            let src = format!(
+                "{HEADER}\n\
+contract Operator is Test {{\n\
+    function act(Vault vault, address owner, address attacker) external {{\n\
+        {step}\n\
+        vault.setFee(0);\n\
+    }}\n\
+}}\n\
+\n\
+contract SwitchTest is Test {{\n\
+    function test_case() public {{\n\
+        Vault vault = new Vault();\n\
+        address admin = makeAddr(\"admin\");\n\
+        address attacker = makeAddr(\"attacker\");\n\
+        Operator op = new Operator();\n\
+        op.act(vault, admin, attacker);\n\
+    }}\n\
+}}\n"
+            );
+            let file = s.write("test/Switch.t.sol", &src);
+            let (_, v) = check_json(&file, None);
+            assert_eq!(rules(&v).contains(&"RG02".to_string()), want, "{step}: {v}");
+        }
+    }
+}
+
+#[test]
 fn privileged_address_round_tripped_through_abi_encode_decode() {
     // INPUT: `address who = abi.decode(abi.encode(admin), (address)); vm.prank(who);`
     // SHOULD: RG02. WAS: no RG02; only RG08 fired. Fixed: the identity alias
