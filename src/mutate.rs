@@ -682,7 +682,7 @@ fn drop_baseline(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>)
     if !facts
         .reads
         .iter()
-        .any(|r| !r.exploit && r.binding.as_deref().is_some_and(&names_binding))
+        .any(|r| !r.exploit && r.binding.as_deref().is_some_and(names_binding))
     {
         out.push(refused(
             "RG10",
@@ -694,7 +694,7 @@ fn drop_baseline(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>)
         return;
     }
     for before in facts.reads.iter().filter(|r| !r.exploit && r.declared) {
-        if !before.binding.as_deref().is_some_and(&names_binding) {
+        if !before.binding.as_deref().is_some_and(names_binding) {
             continue;
         }
         let after = facts
