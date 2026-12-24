@@ -33,7 +33,7 @@ PY
 
 project="$repo/tests/trace/project"
 expect "every fake is found" 1 "$project" test/Fakes.t.sol \
-  'len(t) == 15 and all(x["findings"] for x in t.values()) and "Vault (src/Vault.sol)" in str(r)'
+  'len(t) == 16 and all(x["findings"] for x in t.values()) and "Vault (src/Vault.sol)" in str(r)'
 expect "honest PoCs are clean" 0 "$project" test/Honest.t.sol \
   'len(t) == 6 and r["verdict"] == "nothing_found"'
 expect "a failed, skipped or mocked test is not clean" 2 "$project" test/NotClean.t.sol \

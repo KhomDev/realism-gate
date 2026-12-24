@@ -91,6 +91,17 @@ contract FakesTest is Base {
         vm.store(address(vault), bytes32(0), old);
     }
 
+    // The victim's shares are read, spent, then written back and spent again.
+    function test_store_rewinds() public {
+        bytes32 slot = keccak256(abi.encode(victim, uint256(1)));
+        bytes32 shares = vm.load(address(vault), slot);
+        vault.withdrawFor(victim, attacker);
+        vm.store(address(vault), slot, shares);
+        vm.prank(attacker);
+        vault.deposit{value: 10 ether}();
+        vault.withdrawFor(victim, attacker);
+    }
+
     // A mapping entry of the attacker, but not a token balance.
     function test_store_shares() public {
         vm.store(address(vault), keccak256(abi.encode(address(attacker), uint256(1))), bytes32(uint256(10 ether)));

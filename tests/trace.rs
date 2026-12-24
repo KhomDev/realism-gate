@@ -86,6 +86,7 @@ fn every_fake_is_reported_under_the_rule_it_matches() {
             "exploit",
             "store wrote slot 0 of Vault",
         ),
+        ("test_store_rewinds(", "RG04", "exploit", "of Vault"),
         ("test_store_shares(", "RG04", "exploit", "of Vault"),
         (
             "test_store_in_setup(",

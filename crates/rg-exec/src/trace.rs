@@ -526,9 +526,10 @@ struct Run<'a> {
     /// Address, and the contract and function that gave it power.
     granted: BTreeMap<Address, (Address, String)>,
     pranks: BTreeMap<usize, Prank>,
+    /// What `load` returned since the last call that could change storage.
     loads: BTreeMap<(Address, Word), Word>,
     writes: BTreeMap<(Address, Word), Write>,
-    /// The last answer of `balanceOf(holder)` on a token.
+    /// What `balanceOf(holder)` returned since the last write to the token.
     balances: BTreeMap<(Address, Address), Word>,
     findings: BTreeSet<TraceFinding>,
     unjudged: BTreeSet<String>,
@@ -863,6 +864,7 @@ impl<'a> Run<'a> {
                 if let (Some(target), Some(slot), Some(value)) =
                     (call.address_arg(0), call.word(1), call.word(2))
                 {
+                    self.balances.retain(|(token, _), _| *token != target);
                     let known = self.loads.insert((target, slot), value);
                     let key = (target, slot);
                     let original = match self.writes.get(&key) {
@@ -932,8 +934,10 @@ impl<'a> Run<'a> {
         self.by_role(&to, "RG05", phase, message, raw(call));
     }
 
-    /// Reports the storage writes that are still in place.
+    /// Reports the storage writes that are still in place. Values read before
+    /// this point say nothing about the storage after it.
     fn commit_writes(&mut self) {
+        self.loads.clear();
         for ((target, slot), write) in std::mem::take(&mut self.writes) {
             if let Some(holder) = self.funded_holder(&target, &slot, &write.value) {
                 let message = format!(
@@ -958,6 +962,7 @@ impl<'a> Run<'a> {
             );
             self.by_role(&target, "RG04", write.phase, message, write.raw);
         }
+        self.balances.clear();
     }
 
     /// The account whose token balance this slot holds. Two things have to
