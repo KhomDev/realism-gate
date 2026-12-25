@@ -493,4 +493,4 @@ Releases follow [RELEASING.md](RELEASING.md): patch releases for fixes, at most 
 
 ## License
 
-MITNC-1.0 since 1.8.0: MIT with an exclusion for Anthropic, PBC and its affiliates. Versions up to 1.7.0 are MIT. See [LICENSE](LICENSE).
+MITNC-1.1 (MIT + No Capture). Versions 1.8.0 and 1.8.1 are MITNC-1.0, and versions up to 1.7.0 are MIT. See [LICENSE](LICENSE).
