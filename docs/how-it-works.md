@@ -3,10 +3,10 @@
 `realism-gate check` never runs a test. It reads the source, rebuilds what the
 test would do, and checks that sequence against the rules. With `--report` it
 also reads the finding and binds the finding's claims to what the PoC shows.
-`verify-fix` is the one command that does run a test: it runs forge on an
+Two opt-in commands do run a test. [`verify-fix`](verify-fix.md) runs forge on an
 unpatched copy and on a patched copy, and requires the PoC to pass and then
-fail. This page describes `check`, including the [claim table](#claims-and-binding).
-The execution command is [verify-fix](verify-fix.md). Rust tests for Solana
+fail. [`trace`](trace.md) runs the PoC once in a container and reads the calls it
+made. This page describes `check`, including the [claim table](#claims-and-binding). Rust tests for Solana
 programs go through the same stages with their own parser;
 [the last section](#rust-solana-tests) describes how each one differs. Move
 tests are a separate, smaller reader: `#[test]` functions and the calls in

@@ -43,9 +43,12 @@
 
 #![forbid(unsafe_code)]
 
+pub mod container;
 mod settings;
+pub mod trace;
 
 use serde_json::Value;
+use settings::Use;
 use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -190,8 +193,8 @@ fn verify_with_global_config(
 
     // Once per tree, before anything runs: forge repeats the comments in the
     // build output it leaves in the copy.
-    settings::refuse_inline_config(&baseline, "the copied project")?;
-    settings::refuse_inline_config(&patched, "the patched tree")?;
+    settings::refuse_inline_config(&baseline, "the copied project", Use::VerifyFix)?;
+    settings::refuse_inline_config(&patched, "the patched tree", Use::VerifyFix)?;
     // Before the first run: both copies and the global config.
     revalidate_trees(
         global_config,
@@ -828,7 +831,7 @@ fn refuse_dotenv(dir: &Path, what: &str) -> Result<(), VerifyError> {
 /// not override an already-set variable).
 fn pinned_config(dir: &Path) -> Result<(PathBuf, BTreeSet<String>), VerifyError> {
     let path = absolute_from_cwd(&dir.join("foundry.toml"))?;
-    let (text, ignored) = settings::settings(read_config(&path)?.as_ref());
+    let (text, ignored) = settings::settings(read_config(&path)?.as_ref(), Use::VerifyFix);
     std::fs::write(&path, text)
         .map_err(|e| VerifyError(format!("{}: {e}", display_path(&path))))?;
     Ok((path, ignored))
@@ -1051,18 +1054,23 @@ fn dest_in(dir: &Path, rel: &str) -> Result<PathBuf, VerifyError> {
 /// existing directory, so two copies can never share a tree. A shared tree is
 /// what let one test remove the working directory another test's forge was
 /// running in.
-fn copy_of(from: &Path) -> Result<PathBuf, VerifyError> {
+fn new_temp_dir() -> Result<PathBuf, VerifyError> {
     static SEQ: AtomicU64 = AtomicU64::new(0);
-    let to = loop {
+    loop {
         let seq = SEQ.fetch_add(1, Ordering::Relaxed);
         let candidate =
             std::env::temp_dir().join(format!("realism-gate-verify-{}-{seq}", std::process::id()));
         match std::fs::create_dir(&candidate) {
-            Ok(()) => break candidate,
+            Ok(()) => return Ok(candidate),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(e) => return Err(VerifyError(format!("{}: {e}", candidate.display()))),
         }
-    };
+    }
+}
+
+/// A copy of a project in a fresh directory from [`new_temp_dir`].
+fn copy_of(from: &Path) -> Result<PathBuf, VerifyError> {
+    let to = new_temp_dir()?;
     if let Err(e) = copy_tree(from, &to) {
         let _ = std::fs::remove_dir_all(&to);
         return Err(e);

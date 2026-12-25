@@ -10,7 +10,7 @@ data crosses a boundary, and what proves each guarantee.
 | ID | Asset | Why it matters |
 |---|---|---|
 | A1 | Unreleased findings: PoC and report text for bugs that are not fixed yet | The checker must never send them anywhere, or write them where another process reads them. |
-| A2 | The user's machine | No command execution from the project under review, except the one opt-in, documented command (`verify-fix`). No writes outside the paths the user named. |
+| A2 | The user's machine | No command execution from the project under review, except the two opt-in, documented commands (`verify-fix`, and `trace`, which runs only in a container). No writes outside the paths the user named. |
 | A3 | The honesty of the verdict | A `check` exit code, a claim table or a `verify-fix` outcome must not say more than the inputs support. |
 
 ## Attackers

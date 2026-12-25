@@ -123,6 +123,14 @@ A tool that checks proofs should be exact about what it does not check.
 
 The Move reader is not a compiler. It finds `#[test]` functions and the calls in their bodies. Specs, types and control flow are not reconstructed. Sui `test_scenario` and Aptos `#[test(signer = @addr)]` are both read. The checked rules are RG01, RG02, RG06, RG08, RG10 and RG18.
 
+## `trace` runs the test once
+
+`check` does not. `trace` is opt-in, runs only in a container and has no
+network, so a fork test cannot be traced. It shows one run: paths that did not
+run, a test that behaves differently under the tool, and a wrong assumption that
+uses no cheatcode are not in it. What it judges and what it leaves to a person
+is in [trace.md](trace.md).
+
 ## `verify-fix` runs the test twice
 
 `check` does not. `verify-fix` is opt-in. It runs the PoC on a copy of the unpatched tree (that run has to pass) and on the patched tree (that run has to fail). A PoC that fails on both sides is not a fix. The verdict is forge's JSON plus its exit code, not a search of the log text. A compile error is a failure to run, not a failed PoC.

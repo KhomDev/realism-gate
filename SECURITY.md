@@ -10,6 +10,7 @@ is in [docs/threat-model.md](docs/threat-model.md).
 | `init-claims` | no | none | none |
 | `explain`, `rules` | no | none | none |
 | `verify-fix` | **yes**: `forge test --json` twice, once on an unpatched copy and once on a patched copy (`src/verify_fix.rs:192`, `:203`) | `git apply` inside the temp copy when `--patch` is used (`src/verify_fix.rs:865`, `:893`); `forge` | forge can reach the network if the PoC or the project asks for it; `FOUNDRY_FFI=false` is set but is not a control (Foundry documents it as an exception to env overrides); there is no network isolation in the tool |
+| `trace` | **yes**: `forge test --json -vvvv` once, only inside a container it starts | the container engine (`docker`, or `--engine`): `run`, and `rm -f` on its own container | none in the container (`--network=none`); the image is never pulled |
 | MCP `check_poc`, `check_claims` | no | runs the `realism-gate` binary with `check` arguments only (`src/mcp.rs:141`, `:171`; `src/bin/realism-gate-mcp.rs:34`) | none |
 
 The MCP server does not expose `verify-fix` (`src/mcp.rs:49`, two tools only).

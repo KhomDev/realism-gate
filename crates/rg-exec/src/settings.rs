@@ -11,6 +11,26 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path};
 use toml::Value;
 
+/// The command the config is written for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Use {
+    VerifyFix,
+    Trace,
+}
+
+/// Settings `trace` leaves out although `verify-fix` keeps them. Its container
+/// has no network and nothing to read, and with the factory every `create2`
+/// contract gets the factory as its deployer, which is one of the callers the
+/// trace is judged by.
+const NOT_TRACED: [&str; 6] = [
+    "eth_rpc_url",
+    "fork_block_number",
+    "no_storage_caching",
+    "rpc_endpoints",
+    "fs_permissions",
+    "always_use_create_2_factory",
+];
+
 enum Setting {
     /// `true` or `false`.
     Flag,
@@ -91,7 +111,7 @@ const SILENT: [&str; 8] = [
 ];
 
 /// The config the run uses, and the names of the settings it leaves out.
-pub(crate) fn settings(config: Option<&Value>) -> (String, BTreeSet<String>) {
+pub(crate) fn settings(config: Option<&Value>, usage: Use) -> (String, BTreeSet<String>) {
     let mut out = String::new();
     let mut ignored = BTreeSet::new();
     let empty = toml::Table::new();
@@ -119,6 +139,7 @@ pub(crate) fn settings(config: Option<&Value>) -> (String, BTreeSet<String>) {
             body,
             &format!("profile.{name}"),
             &prefix,
+            usage,
             &mut out,
             &mut ignored,
         );
@@ -126,7 +147,7 @@ pub(crate) fn settings(config: Option<&Value>) -> (String, BTreeSet<String>) {
     for (key, value) in top {
         match (key.as_str(), value.as_table()) {
             ("profile", _) => {}
-            ("rpc_endpoints", Some(urls)) => {
+            ("rpc_endpoints", Some(urls)) if usage == Use::VerifyFix => {
                 out.push_str("[rpc_endpoints]\n");
                 for (name, url) in urls {
                     match (is_word(name), scalar(&Setting::Text, url)) {
@@ -157,6 +178,7 @@ fn table(
     body: &toml::Table,
     path: &str,
     prefix: &str,
+    usage: Use,
     out: &mut String,
     ignored: &mut BTreeSet<String>,
 ) {
@@ -165,7 +187,8 @@ fn table(
         // Foundry accepts several spellings of a key, `viaIR` among them.
         let known = SETTINGS
             .iter()
-            .find(|(name, _)| normalized_key(name) == normalized_key(key));
+            .find(|(name, _)| normalized_key(name) == normalized_key(key))
+            .filter(|(name, _)| usage == Use::VerifyFix || !NOT_TRACED.contains(name));
         match known {
             Some((name, Setting::Limits)) if value.is_table() => {
                 let body = value.as_table().expect("checked above");
@@ -272,7 +295,7 @@ fn is_version(text: &str) -> bool {
 /// limit. Foundry finds that text anywhere in a doc comment, one line at a
 /// time, so it is looked for in every file, not only in `.sol` ones: Solidity
 /// can import a file of any name.
-pub(crate) fn refuse_inline_config(root: &Path, what: &str) -> Result<(), VerifyError> {
+pub(crate) fn refuse_inline_config(root: &Path, what: &str, usage: Use) -> Result<(), VerifyError> {
     const PREFIX: &str = "forge-config:";
     let fail = |path: &Path, e: std::io::Error| VerifyError(format!("{}: {e}", display_path(path)));
     let mut dirs = vec![root.to_path_buf()];
@@ -294,13 +317,19 @@ pub(crate) fn refuse_inline_config(root: &Path, what: &str) -> Result<(), Verify
             }
             for (number, line) in String::from_utf8_lossy(&bytes).split('\n').enumerate() {
                 if let Some((_, setting)) = line.split_once(PREFIX)
-                    && !is_limit(setting)
+                    && !is_limit(setting, usage)
                 {
                     let shown = path.strip_prefix(root).unwrap_or(&path);
+                    let accepted = match usage {
+                        Use::VerifyFix => {
+                            "verify-fix accepts fuzz and invariant limits, isolate, \
+                             allow_internal_expect_revert and evm_version there"
+                        }
+                        Use::Trace => "trace accepts only fuzz and invariant limits there",
+                    };
                     return Err(VerifyError(format!(
                         "{what}: {}:{}: a `{PREFIX}` comment changes how the PoC is run. \
-                         verify-fix accepts fuzz and invariant limits, isolate, \
-                         allow_internal_expect_revert and evm_version there; remove it and run again",
+                         {accepted}; remove it and run again",
                         shown.to_string_lossy().replace('\\', "/").escape_debug(),
                         number + 1,
                     )));
@@ -312,7 +341,7 @@ pub(crate) fn refuse_inline_config(root: &Path, what: &str) -> Result<(), Verify
 }
 
 /// `default.fuzz.runs = 500`, with an optional end of comment.
-fn is_limit(text: &str) -> bool {
+fn is_limit(text: &str, usage: Use) -> bool {
     let text = text.trim();
     let text = text.strip_suffix("*/").unwrap_or(text).trim();
     let Some((key, value)) = text.split_once('=') else {
@@ -328,6 +357,7 @@ fn is_limit(text: &str) -> bool {
         [profile, "fuzz" | "invariant", name] => {
             is_word(profile) && is_word(name) && (flag || number)
         }
+        _ if usage == Use::Trace => false,
         [profile, "isolate" | "allow_internal_expect_revert"] => is_word(profile) && flag,
         [profile, "evm_version"] => is_word(profile) && quoted.is_some_and(is_word),
         _ => false,
@@ -339,7 +369,7 @@ mod tests {
     use super::*;
 
     fn written(config: &str) -> (Value, Vec<String>) {
-        let (text, ignored) = settings(Some(&toml::from_str(config).unwrap()));
+        let (text, ignored) = settings(Some(&toml::from_str(config).unwrap()), Use::VerifyFix);
         let value = toml::from_str(&text).unwrap_or_else(|e| panic!("{e}: {text}"));
         (value, ignored.into_iter().collect())
     }
@@ -372,7 +402,7 @@ mod tests {
         }
         let off = written("[profile.default]\nffi = false");
         assert_eq!(off, (empty(), vec![]));
-        assert_eq!(settings(None).0, "[profile.default]\n");
+        assert_eq!(settings(None, Use::VerifyFix).0, "[profile.default]\n");
     }
 
     #[test]
@@ -420,7 +450,7 @@ mod tests {
             " default.isolate = true",
             " default.evm_version = \"cancun\"",
         ] {
-            assert!(is_limit(ok), "{ok}");
+            assert!(is_limit(ok, Use::VerifyFix), "{ok}");
         }
         for bad in [
             " default.ffi = true",
@@ -433,7 +463,8 @@ mod tests {
             " default.fuzz.runs = 1 forge-config: default.ffi = true",
             "",
         ] {
-            assert!(!is_limit(bad), "{bad}");
+            assert!(!is_limit(bad, Use::VerifyFix), "{bad}");
+            assert!(!is_limit(bad, Use::Trace), "{bad}");
         }
     }
 }

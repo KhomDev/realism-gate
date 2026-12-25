@@ -1,7 +1,7 @@
 # verify-fix
 
-`realism-gate verify-fix` is the only command that runs a test. It answers one
-question: did this PoC pass on the code before the patch, and fail on the code
+`realism-gate verify-fix` runs a test twice ([`trace`](trace.md) is the other
+command that runs one). It answers one question: did this PoC pass on the code before the patch, and fail on the code
 after it?
 
 It is not a validity oracle. A pass means the named test went from passing to
