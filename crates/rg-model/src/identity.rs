@@ -1,12 +1,3 @@
-//! Who is who in a test: attacker, privileged role, ordinary user, protocol.
-//!
-//! The analysis is name- and data-flow-based. It reads identifier names,
-//! `makeAddr`/`vm.label` labels, what each variable is assigned from, which
-//! addresses the harness grants roles to, and which contracts it deploys. It
-//! cannot see a deployed contract's access control, so every classification is
-//! a presumption the rule pages state, and a `realism.yaml` declaration
-//! overrides it.
-
 use crate::ir::{Expr, ExprKind, Lit};
 use crate::project::Project;
 use crate::same_file::{self, Evidence, SameFile};
@@ -14,7 +5,6 @@ use crate::trace::{CallClass, OpKind, Trace};
 pub use rg_ir::words;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Words that mark an address as holding a privileged role.
 pub const ROLE_WORDS: &[&str] = &[
     "admin",
     "administrator",
@@ -48,8 +38,6 @@ pub const ROLE_WORDS: &[&str] = &[
     "sequencer",
 ];
 
-/// Words that turn "owner" into a holder of something rather than a role:
-/// `tokenOwner`, `nftOwner`, `positionOwner`.
 const HOLDER_WORDS: &[&str] = &[
     "token", "nft", "position", "account", "user", "lp", "share", "shares", "note", "ticket",
     "holder", "wallet", "asset", "deposit", "item", "card", "domain", "of", "is",
@@ -71,7 +59,6 @@ pub const ATTACKER_WORDS: &[&str] = &[
     "griefer",
 ];
 
-/// Words that mark an ordinary externally owned account.
 pub const USER_WORDS: &[&str] = &[
     "alice",
     "bob",
@@ -122,14 +109,12 @@ pub const USER_WORDS: &[&str] = &[
 
 const MOCK_WORDS: &[&str] = &["mock", "fake", "dummy", "stub", "harness"];
 
-/// Words that mark the PoC's own scaffolding contracts.
 const HELPER_WORDS: &[&str] = &["helper", "shim", "template", "scaffold"];
 
 const TOKEN_HINTS: &[&str] = &[
     "erc20", "erc721", "erc1155", "token", "weth", "usdc", "usdt", "dai", "wbtc", "steth",
 ];
 
-/// Methods whose call grants the address passed to them a role.
 const GRANT_EXACT: &[&str] = &[
     "grantRole",
     "_grantRole",
@@ -156,7 +141,6 @@ fn has_any(ws: &[String], vocab: &[&str]) -> Option<String> {
     ws.iter().find(|w| vocab.contains(&w.as_str())).cloned()
 }
 
-/// The role word in `name`, if `name` reads as a privileged role.
 pub fn role_word(name: &str) -> Option<String> {
     let ws = words(name);
     if let Some(w) = has_any(&ws, ROLE_WORDS) {
@@ -180,7 +164,6 @@ pub fn is_mock_name(name: &str) -> bool {
     has_any(&words(name), MOCK_WORDS).is_some()
 }
 
-/// Whether the name marks the PoC's own scaffolding (`helper`, `shim`, ...).
 pub fn is_helper_name(name: &str) -> bool {
     has_any(&words(name), HELPER_WORDS).is_some()
 }
@@ -190,8 +173,6 @@ pub fn is_token_name(name: &str) -> bool {
     TOKEN_HINTS.iter().any(|h| lower.contains(h))
 }
 
-/// A method that returns a privileged address: `owner()`, `getAdmin()`,
-/// `governance()`, `getRoleMember(role, i)`.
 pub fn is_privileged_getter(method: &str) -> bool {
     if method == "getRoleMember" {
         return true;
@@ -210,8 +191,6 @@ pub fn is_privileged_getter(method: &str) -> bool {
     role_word(method).is_some()
 }
 
-/// Method-name prefixes that read state without changing it. Used only to
-/// leave reads out of "calls made as the deployer".
 const READ_PREFIXES: &[&str] = &[
     "get",
     "balance",
@@ -249,7 +228,6 @@ pub fn is_read_method(method: &str) -> bool {
         || method.chars().all(|c| !c.is_ascii_lowercase())
 }
 
-/// Whether calling `method` grants a role to an address argument.
 pub fn is_grant_method(method: &str) -> bool {
     if GRANT_EXACT.contains(&method) {
         return true;
@@ -261,8 +239,6 @@ pub fn is_grant_method(method: &str) -> bool {
     GRANT_VERBS.contains(&first.as_str()) && role_word(&ws[1..].join("_")).is_some()
 }
 
-/// The canonical identity of an address-valued expression. Casts are peeled:
-/// `address(vault)`, `payable(vault)` and `IVault(vault)` are all `vault`.
 pub fn key(e: &Expr) -> String {
     match &e.kind {
         ExprKind::Ident(name) => name.clone(),
@@ -282,38 +258,28 @@ pub fn key(e: &Expr) -> String {
     }
 }
 
-/// Source text with all whitespace removed, for comparing expressions.
 pub fn compact(text: &str) -> String {
     text.split_whitespace().collect()
 }
 
-/// What an address is presumed to be.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Class {
-    /// The test contract itself.
     This,
     Attacker,
-    /// An externally owned account: a user, a victim, a whale.
     Eoa,
     Mock,
-    /// The PoC's own exploit code: a contract written next to the test that
-    /// acts on the target. Being written there is not enough
-    /// ([`crate::same_file`]).
     Helper,
     Token,
-    /// A contract under review (deployed by the harness or addressed on a fork).
     Protocol(String),
     Unknown,
 }
 
-/// Evidence that an address holds a privileged role.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Privilege {
     pub reason: String,
     pub line: Option<u32>,
 }
 
-/// A role grant made by the harness.
 #[derive(Debug, Clone)]
 pub struct Grant {
     pub grantee: String,
@@ -321,7 +287,6 @@ pub struct Grant {
     pub op: usize,
 }
 
-/// Facts about the identities a test uses, gathered from its whole trace.
 #[derive(Debug, Default)]
 pub struct Env<'p> {
     pub assigns: BTreeMap<String, Vec<&'p Expr>>,
@@ -330,16 +295,11 @@ pub struct Env<'p> {
     pub grants: Vec<Grant>,
     pub constants: BTreeSet<String>,
     pub params: BTreeSet<String>,
-    /// Contract types defined in the suite's own file. Some are the PoC's own
-    /// helpers and one may be the contract under test; [`Env::same_file`]
-    /// says which.
     pub helper_types: BTreeSet<String>,
-    /// What the code says about each of those contracts the test uses.
     pub same_file: BTreeMap<String, Evidence>,
     pub declared_attackers: BTreeSet<String>,
     pub declared_privileged: BTreeSet<String>,
     pub declared_victims: BTreeSet<String>,
-    /// Contract and actor names covered by `deployment.evidence`.
     pub deployment_evidence: BTreeSet<String>,
 }
 
@@ -413,13 +373,10 @@ impl<'p> Env<'p> {
         env
     }
 
-    /// Every value assigned to `k`, following plain aliases (`a = b`).
     fn values(&self, k: &str) -> Vec<&'p Expr> {
         self.assigns.get(k).cloned().unwrap_or_default()
     }
 
-    /// The label given to `k` by `makeAddr("...")`, `vm.addr` wrappers or
-    /// `vm.label(k, "...")`.
     pub fn label(&self, k: &str) -> Option<String> {
         if let Some(l) = self.labels.get(k) {
             return Some(l.clone());
@@ -442,7 +399,6 @@ impl<'p> Env<'p> {
                 .is_some_and(|t| is_attacker_name(t) && self.helper_types.contains(t))
     }
 
-    /// Whether the expression evaluates to a privileged address.
     pub fn privileged_expr(&self, e: &Expr) -> Option<Privilege> {
         if let Some(p) = getter_privilege(e) {
             return Some(p);
@@ -507,7 +463,6 @@ impl<'p> Env<'p> {
         None
     }
 
-    /// The type a key is declared with, peeling `IERC20 constant X = ...`.
     pub fn type_of(&self, k: &str) -> Option<&str> {
         self.types.get(k).map(String::as_str)
     }
@@ -516,8 +471,6 @@ impl<'p> Env<'p> {
         self.values(k).into_iter().find_map(deployed_type)
     }
 
-    /// The contract type `k` is deployed as, or else declared with. An address
-    /// copied from a contract has that contract's type.
     fn contract_type(&self, k: &str) -> Option<String> {
         self.own_contract_type(&self.origin(k))
     }
@@ -535,8 +488,6 @@ impl<'p> Env<'p> {
             .map(|t| t.trim().to_string())
     }
 
-    /// The name `k` was copied from: `v` for `address target = address(v)`.
-    /// `k` itself when nothing it was assigned leads to a known contract.
     fn origin(&self, k: &str) -> String {
         let mut names = vec![k.to_string()];
         let mut next = 0;
@@ -556,15 +507,11 @@ impl<'p> Env<'p> {
         k.to_string()
     }
 
-    /// Whether `k` itself is deployed or declared as a contract, or is a
-    /// constant that holds a literal address.
     fn is_known_contract(&self, k: &str) -> bool {
         self.own_contract_type(k).is_some()
             || (self.constants.contains(k) && self.values(k).into_iter().any(is_address_literal))
     }
 
-    /// How the contract behind `k` is read, when its type is declared in the
-    /// test's own file.
     pub fn same_file(&self, k: &str) -> Option<SameFile> {
         let t = self.contract_type(k)?;
         let evidence = self.same_file.get(&t)?;
@@ -574,8 +521,6 @@ impl<'p> Env<'p> {
         Some(evidence.judge(|d| self.is_attacker(d)))
     }
 
-    /// Why a contract declared in the test's own file is read as the contract
-    /// under test, for a finding to say; empty for any other address.
     pub fn same_file_note(&self, e: &Expr) -> String {
         let k = key(e);
         match self.same_file(&k) {
@@ -589,7 +534,6 @@ impl<'p> Env<'p> {
         }
     }
 
-    /// The same sentence only when the evidence is not conclusive.
     pub fn same_file_doubt(&self, k: &str) -> String {
         let Some(SameFile::Target {
             why,
@@ -662,9 +606,6 @@ impl<'p> Env<'p> {
         Class::Unknown
     }
 
-    /// Whether `e` is a compile-time constant in this test: a literal, an
-    /// arithmetic combination of constants, or a local whose every assignment
-    /// is a constant.
     pub fn is_constant(&self, e: &Expr) -> bool {
         self.is_constant_depth(e, 0)
     }
@@ -711,9 +652,6 @@ fn trace_contracts<'p>(
     out
 }
 
-/// An argument that names an address: an identifier, `address(x)`, or a
-/// member access. Role identifiers (`ADMIN_ROLE`, `vault.KEEPER_ROLE()`, any
-/// `bytes32`), literals and booleans are not identities.
 fn identity_arg(arg: &Expr, types: &BTreeMap<String, String>) -> Option<String> {
     if !is_identity_shaped(arg) {
         return None;
@@ -730,11 +668,6 @@ fn identity_arg(arg: &Expr, types: &BTreeMap<String, String>) -> Option<String> 
     Some(k)
 }
 
-/// Peel the ABI wrappers that carry an address value through unchanged, so
-/// `abi.decode(abi.encode(admin), (address))` resolves to `admin`. Only the
-/// wrappers that take exactly one value (`abi.encode`, `abi.encodePacked`)
-/// or whose first argument is the value (`abi.decode`) are peeled; a call
-/// that combines several values is left alone.
 fn identity_through_wrapper(e: &Expr) -> &Expr {
     if let ExprKind::Call { callee, args, .. } = &e.kind
         && let ExprKind::Member(_, method) = &callee.kind

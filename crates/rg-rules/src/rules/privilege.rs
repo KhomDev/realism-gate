@@ -1,5 +1,3 @@
-//! RG01-RG03: who the exploit runs as.
-
 use super::{Ctx, Raw, Sender, snippet};
 use crate::cheatcall;
 use crate::finding::Severity;
@@ -10,7 +8,6 @@ use crate::ir::{Contract, Expr, ExprKind, Function, Stmt, StmtKind};
 use crate::trace::{CHEAT_RECEIVERS, CallClass, OpKind, Phase};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Methods that give a contract's control to someone else, or give it up.
 const HANDOVER_METHODS: &[&str] = &[
     "transferOwnership",
     "renounceOwnership",
@@ -26,10 +23,6 @@ const HANDOVER_METHODS: &[&str] = &[
 
 pub use crate::identity::is_read_method;
 
-/// Methods whose names say they are gated: an owner sweep, a setter, a
-/// pause, an upgrade. A local `new Vault()` followed by `deposit` is the
-/// ordinary test harness; `sweep` from that same sender is the deployer
-/// using a privilege. The name is all a static read can see.
 pub fn is_access_controlled_method(method: &str) -> bool {
     if method.is_empty() || is_read_method(method) {
         return false;
@@ -81,11 +74,6 @@ pub fn is_access_controlled_method(method: &str) -> bool {
     crate::identity::role_word(method).is_some()
 }
 
-/// Whether the grant at op `i` is made by someone with the power to grant:
-/// a privileged address or a protocol contract the harness impersonates, or
-/// the test contract on a contract it deployed itself. A grant the attacker
-/// makes from an unprivileged sender is not a harness shortcut; it is the
-/// exploit (missing access control), and RG01 leaves it alone.
 fn granted_by_authority(ctx: &Ctx<'_, '_>, i: usize) -> bool {
     let env = ctx.env;
     match ctx.senders.get(i).copied().flatten() {
@@ -101,7 +89,6 @@ fn granted_by_authority(ctx: &Ctx<'_, '_>, i: usize) -> bool {
     }
 }
 
-/// RG01: the attacker identity is granted a role, or is a privileged address.
 pub fn attacker_holds_privilege(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     let env = ctx.env;
     let mut seen: BTreeSet<String> = BTreeSet::new();
@@ -156,12 +143,8 @@ pub fn attacker_holds_privilege(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     }
 }
 
-/// Added to an RG02 message when the prank is encoded into a low-level call.
 const HIDDEN_PRANK: &str = " The prank is encoded into a low-level call to the cheatcode address, so the test does not show it as `vm.prank(...)`. That form is an error.";
 
-/// RG02's level for a prank. Written by name it is a warning: a reader sees it.
-/// Encoded into a low-level call it is an error, because nothing but hiding it
-/// needs that form.
 fn prank_severity(hidden: bool) -> Severity {
     if hidden {
         Severity::Error
@@ -170,12 +153,10 @@ fn prank_severity(hidden: bool) -> Severity {
     }
 }
 
-/// Whether a call reaches its cheatcode through a payload.
 fn is_hidden(call: &Expr) -> bool {
     matches!(&call.kind, ExprKind::Call { callee, .. } if cheatcall::is_low_level(callee))
 }
 
-/// One pranked identity: where to report it, how often, and why.
 struct Hit {
     op: usize,
     count: usize,
@@ -183,8 +164,6 @@ struct Hit {
     hidden: bool,
 }
 
-/// RG02: the exploit body runs a step as a privileged address or as a
-/// protocol contract.
 pub fn privileged_step_in_exploit(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     let env = ctx.env;
     let mut hits: BTreeMap<String, Hit> = BTreeMap::new();
@@ -258,14 +237,10 @@ pub fn privileged_step_in_exploit(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     helper_contract_pranks(ctx, out);
 }
 
-/// A contract under review the test deploys while pranking as an address.
 struct Deployed {
-    /// The variable that holds it, and its type.
     contract: String,
     ty: String,
-    /// The pranked address.
     by: String,
-    /// The op after which the deployer no longer controls it.
     until: usize,
 }
 
@@ -318,10 +293,6 @@ fn deployed_under_prank(ctx: &Ctx<'_, '_>) -> Vec<Deployed> {
     out
 }
 
-/// Why a prank as `arg` uses a deployer's rights: the address deployed a
-/// contract under review, and this prank makes a call on it that reads as
-/// access-controlled. An ordinary call as the deployer is left alone, since a
-/// deployer can also be a plain user of its own contract.
 fn acts_as_deployer(ctx: &Ctx<'_, '_>, deployed: &[Deployed], arg: &Expr) -> Option<String> {
     let k = key(arg);
     ctx.trace.ops.iter().enumerate().find_map(|(j, op)| {
@@ -344,11 +315,6 @@ fn acts_as_deployer(ctx: &Ctx<'_, '_>, deployed: &[Deployed], arg: &Expr) -> Opt
     })
 }
 
-/// RG02 supplement: a privileged prank inside a function of a contract the PoC
-/// defines in its own file, called from the exploit. The trace does not inline
-/// another contract's body (that is the architecture's external-code
-/// boundary), so the function is read here instead. Only contracts defined in
-/// the test's own file are read; an imported dependency is never followed.
 fn helper_contract_pranks<'p>(ctx: &Ctx<'p, '_>, out: &mut Vec<Raw>) {
     let unit = ctx.test_unit;
     let Some(file) = ctx.project.units.get(unit) else {
@@ -400,7 +366,6 @@ fn helper_contract_pranks<'p>(ctx: &Ctx<'p, '_>, out: &mut Vec<Raw>) {
     }
 }
 
-/// A privileged prank inside a contract the PoC defines.
 struct HelperPrank<'p> {
     who: String,
     arg: &'p Expr,
@@ -486,7 +451,6 @@ fn scan_helper_expr<'p>(
     }
 }
 
-/// The address a sender-switch call sets for the next call.
 fn sender_switch_target<'p>(callee: &'p Expr, args: &'p [Expr]) -> Option<&'p Expr> {
     let switches = |m: &str| {
         matches!(
@@ -513,8 +477,6 @@ fn sender_switch_target<'p>(callee: &'p Expr, args: &'p [Expr]) -> Option<&'p Ex
     if is_switch { args.first() } else { None }
 }
 
-/// A call to another function of the same contract, written bare or as
-/// `this.name()`.
 fn called_local(callee: &Expr) -> Option<String> {
     match &callee.kind {
         ExprKind::Ident(name) => Some(name.clone()),
@@ -531,10 +493,6 @@ fn copy_reason(k: &str, t: &str) -> String {
     )
 }
 
-/// A contract the test deploys (`new T()`) from a type `T` the PoC's own file
-/// defines, under a name that does not read as the attacker, a mock or a
-/// helper. Such a deployment reproduces the protocol with a copy, so a prank as
-/// it impersonates the protocol. Returns the type name. Issue #17.
 fn deployed_copy(ctx: &Ctx<'_, '_>, k: &str) -> Option<String> {
     let env = ctx.env;
     let t = env.deployed_type(k)?;
@@ -547,10 +505,6 @@ fn deployed_copy(ctx: &Ctx<'_, '_>, k: &str) -> Option<String> {
     Some(t)
 }
 
-/// Whether the test deployed `k` while the sender was the attacker. The
-/// exploit's own contract, created under `startPrank(attacker)`, is the
-/// attacker's, not a copy of the protocol (corpus case FortressLoans). The
-/// deployment is the `new` call the trace records just before the assignment.
 fn deployed_by_attacker(ctx: &Ctx<'_, '_>, k: &str) -> bool {
     ctx.trace.ops.iter().enumerate().any(|(i, op)| {
         let OpKind::Assign {
@@ -580,12 +534,6 @@ fn deployed_by_attacker(ctx: &Ctx<'_, '_>, k: &str) -> bool {
     })
 }
 
-/// RG19: `setUp()` both pranks as a role and writes protocol storage.
-///
-/// A setter called as `owner` in `setUp()` is still configuration. The bypass
-/// this rule exists for is moving the exploit's owner prank and a `vm.store`
-/// (or `stdstore` / `setArbitraryStorage` / `copyStorage`) into `setUp()`,
-/// where RG02 does not look and where RG04 used to be only a warning.
 pub fn setup_hides_storage_write(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     let writes: Vec<usize> = ctx
         .trace
@@ -639,8 +587,6 @@ pub fn setup_hides_storage_write(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     });
 }
 
-/// RG03: the protocol is deployed by the test contract, which then runs the
-/// exploit as itself.
 pub fn deployer_is_attacker(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     let env = ctx.env;
     let ops = &ctx.trace.ops;

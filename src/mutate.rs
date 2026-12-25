@@ -1,49 +1,3 @@
-//! Development-only mutation harness (`realism-gate mutate`).
-//!
-//! A mutation-recall number is only meaningful when the mutants are valid: the
-//! base file is a PoC the tool recognises, it raises no finding for the target
-//! rule, the operator removes or injects exactly one documented defect, the
-//! mutated file still parses, and the defect is present **as the rule defines
-//! it**. A regex over the source cannot promise that; this module reads the
-//! tool's own model, so an operator can only touch an assertion, a baseline
-//! read, a cheatcall or a step the model actually has.
-//!
-//! This is a generator, not a rule. The binary exposes it behind a hidden
-//! subcommand so a release never advertises it, and the recall evaluation
-//! (`eval/recall/`) is the only caller.
-//!
-//! By default the generator edits only tests the rules read, and reports each
-//! test it does not read as a `scope` refusal. `--no-gate` (also hidden,
-//! development only) adds a second pass over those tests and labels each mutant
-//! it makes `gated: true`; the first pass is unchanged, so the gated recall
-//! table cannot move. This reproduces `eval/recall/results-r4-ungated.*`.
-//!
-//! Operators implemented here:
-//!
-//! - RG08 `drop-assertion`: delete every assertion in the exploit.
-//! - RG09 `same-value-assertion`: compare a positive equality assertion's
-//!   subject with itself. Negated assertions (`assert_ne`, `.to.not.equal`)
-//!   are refused: `x != x` always fails and RG09 is silent on it by design.
-//! - RG10 `drop-baseline`: replace a before-the-attack measurement read with
-//!   `0`, leaving only the post-attack read. The read's name must be bound
-//!   once in the test, so the directional assertion reads the replaced value.
-//! - RG11 `unpin-fork`: drop the fork's block number (Solidity) or replace a
-//!   live-cluster URL with mainnet (Rust, TypeScript).
-//!
-//! A mutant is `valid` when it parses and a structural predicate finds the
-//! defect in the mutated source. Whether the tool's rule fires on it is
-//! recorded as `tool_fires` for information and is **not** a condition of
-//! validity: a generator that only emits what the tool already catches
-//! measures itself. The predicate is partly independent of the tool: RG09
-//! reads the mutated assertion's own text (positive equality, equal
-//! operands), not the lowered IR; RG08, RG10 and RG11 still read the tool's
-//! phase and call classification, so they can show the rules agree with the
-//! model but not that the model is right. Detection is measured elsewhere,
-//! by `eval/recall/run.py`.
-//!
-//! Every refusal is returned with `valid: false` and a reason, never silently
-//! dropped.
-
 use crate::engine::{self, Options};
 use crate::ir::{Expr, Lit, Pos};
 use crate::project::Project;
@@ -51,127 +5,70 @@ use crate::solana;
 use crate::trace::{self, CallClass as SolCallClass};
 use std::collections::BTreeSet;
 
-/// One generated mutant.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Mutant {
     pub rule: &'static str,
     pub operator: &'static str,
-    /// The test the operator edited.
     pub test: String,
-    /// 1-based line the edit starts on, in the base file.
     pub line: u32,
-    /// The mutated source, byte for byte.
     pub source: String,
-    /// Whether the mutant parses and the defect is present as the rule
-    /// defines it. Detection is the caller's measurement, not a condition of
-    /// validity: a generator that only emits what the tool already catches
-    /// measures itself.
     pub valid: bool,
-    /// Whether this build's rule fires on the mutant. Informational; the
-    /// recall runner runs its own (frozen) binary.
     pub tool_fires: bool,
-    /// Why the mutant was refused, when `valid` is false.
     pub reason: Option<String>,
-    /// Whether the test the mutant edits is one the rules do not read (setup
-    /// for later tests, or no harness). Only set under `--no-gate`; the caller
-    /// labels the measurement, not the mutant's validity.
     pub gated: bool,
-    /// The gate's reason when `gated` is true.
     pub gate_reason: Option<String>,
 }
 
-/// What an assertion looks like to the harness, in any language.
 #[derive(Debug, Clone)]
 struct AssertionFact {
     test: String,
     line: u32,
     pos: Pos,
-    /// The exact source text of the assertion call.
     text: String,
-    /// Whether the assertion runs in the exploit.
     exploit: bool,
 }
 
-/// A measurement read (`get_balance`, `balanceOf`, `.lamports`, ...).
 #[derive(Debug, Clone)]
 struct ReadFact {
     test: String,
     line: u32,
-    /// Same signature for the same read of the same subject.
     signature: String,
     pos: Pos,
     text: String,
-    /// Whether the read runs in the exploit.
     exploit: bool,
-    /// Whether the value is bound at a declaration (`let before = ..`).
     declared: bool,
-    /// The name the declaration binds, when `declared` is true.
     binding: Option<String>,
 }
 
-/// A fork selection or a live-cluster client URL.
 #[derive(Debug, Clone)]
 struct ForkFact {
     test: String,
     line: u32,
     pos: Pos,
-    /// The whole call text.
     call: String,
-    /// The callee, for a one-argument rewrite.
     callee: String,
     args: Vec<(String, Pos)>,
-    /// For Solana: the live URL literal to replace.
     live_url: Option<String>,
 }
 
-/// Which tests an operator pass draws its facts from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 enum GateFilter {
-    /// Only tests the rules read (the default generator). Identical to the
-    /// gated recall table.
     #[default]
     CheckedOnly,
-    /// Only tests the rules do not read. The `--no-gate` pass that adds them.
     GatedOnly,
 }
 
-/// What the model says a file contains.
 #[derive(Debug, Default)]
 struct Facts {
     asserts: Vec<AssertionFact>,
     reads: Vec<ReadFact>,
     forks: Vec<ForkFact>,
-    /// Every `(test, target)` assignment or declaration in a test body, so an
-    /// operator can tell whether a name is bound once or rebound.
     assigns: Vec<(String, String)>,
-    /// Tests the rules do not read, with the reason. Under the gate they are
-    /// never edited; each is reported as a `scope` refusal so a reader can
-    /// count them. Under `--no-gate` a second pass edits them.
     skipped: Vec<(String, &'static str)>,
-    /// Which tests this pass drew its facts from. The validity predicates
-    /// rebuild the model with the same filter, so a mutant is judged against
-    /// the same tests it was generated from.
     filter: GateFilter,
-    /// When set, the operator's validity predicate is a no-op (the mutant is
-    /// still required to parse). The gated pass sets this: it edits tests the
-    /// rules do not read, and re-analysing the whole file per mutant is
-    /// O(tests²) on large suites (a 63-test file took minutes). The operator
-    /// has already located and edited the exact span, so a parse check is the
-    /// validity that matters for the ungated disclosure.
     light: bool,
 }
 
-/// Every mutant the operators can produce for `rule` in one source.
-///
-/// `Err` when the base is not eligible: it does not parse, it contains no
-/// test the tool recognises, or it already raises `rule`. An empty list means
-/// the file is eligible but has no shape the operators know how to mutate.
-///
-/// `no_gate` is the development switch for the ungated reproduction of the
-/// recall table: a test the rules do not read is edited too, and every mutant
-/// or refusal it produces is labelled `gated: true` with the gate's reason.
-/// Under the default gate the same tests are reported as `scope` refusals and
-/// never edited.
 pub fn mutants(
     path: &str,
     source: &str,
@@ -254,8 +151,6 @@ fn analyze_rule(project: &Project, rule: &str) -> crate::engine::Report {
     )
 }
 
-/// RG08: delete every assertion in one test's exploit. The rule then fires
-/// for that test because the exploit asserts nothing.
 fn drop_assertion(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>) {
     let mut tests: Vec<&str> = Vec::new();
     for a in facts.asserts.iter().filter(|a| a.exploit) {
@@ -347,15 +242,6 @@ fn drop_assertion(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>
     }
 }
 
-/// RG09: replace the compared operand of a positive equality assertion with
-/// the first operand, so the assertion compares a value with itself.
-///
-/// Only positive equality is rewritten. `x != x` always fails and RG09 is
-/// silent on it by design, so a negated assertion is refused with a reason
-/// rather than counted as a miss. The rewrite works on the assertion's own
-/// source text and replaces exactly one operand; the matcher chain of a chai
-/// or jest assertion is never touched, and an assertion whose matcher cannot
-/// be located is refused.
 fn same_value_assertion(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>) {
     for a in facts.asserts.iter().filter(|a| a.exploit) {
         let Some((call_start, call_end)) = find_span(source, a.pos, &a.text) else {
@@ -428,16 +314,10 @@ fn same_value_assertion(path: &str, source: &str, facts: &Facts, out: &mut Vec<M
     }
 }
 
-/// Why an assertion is not rewritten.
 #[derive(Debug, PartialEq, Eq)]
 enum Refusal {
-    /// Not an equality assertion at all.
     NotEquality,
-    /// A negated equality (`assert_ne`, `.to.not.equal`): comparing a value
-    /// with itself makes it fail, which RG09 does not claim to report.
     Negated(String),
-    /// An equality-shaped assertion whose operands or matcher cannot be
-    /// located in the source text.
     Unlocatable(String),
 }
 
@@ -454,17 +334,12 @@ impl std::fmt::Display for Refusal {
     }
 }
 
-/// The two operands of a positive equality assertion, as byte spans into the
-/// assertion's source text: `subject` is the value asserted on, `target` the
-/// value it is compared with (the one the operator replaces).
 #[derive(Debug, PartialEq, Eq)]
 struct Operands {
     subject: (usize, usize),
     target: (usize, usize),
 }
 
-/// Positive equality assertions and matchers, as written in Solidity (forge),
-/// Rust, chai/node `assert`, and chai/jest `expect(..)` chains.
 const POSITIVE_EQUALITY: &[&str] = &[
     "assert_eq",
     "assertEq",
@@ -481,7 +356,6 @@ const POSITIVE_EQUALITY: &[&str] = &[
     "toStrictEqual",
 ];
 
-/// Their negated counterparts.
 const NEGATED_EQUALITY: &[&str] = &[
     "assert_ne",
     "assertNotEq",
@@ -492,7 +366,6 @@ const NEGATED_EQUALITY: &[&str] = &[
     "notDeepStrictEqual",
 ];
 
-/// Locates the operands of one equality assertion from its text.
 fn equality_operands(call: &str) -> Result<Operands, Refusal> {
     let open = call.find('(').ok_or(Refusal::NotEquality)?;
     let head = call[..open].trim();
@@ -528,9 +401,6 @@ fn equality_operands(call: &str) -> Result<Operands, Refusal> {
     Ok(Operands { subject, target })
 }
 
-/// `expect(subject[, message]).to.[deep.]equal(target)`: the subject is the
-/// first argument of `expect`, the target the first argument of the matcher
-/// call. The member chain between them is never rewritten.
 fn expect_chain_operands(call: &str, open: usize, close: usize) -> Result<Operands, Refusal> {
     let mut members: Vec<&str> = Vec::new();
     let mut rest = &call[close + 1..];
@@ -589,7 +459,6 @@ fn expect_chain_operands(call: &str, open: usize, close: usize) -> Result<Operan
     Ok(Operands { subject, target })
 }
 
-/// `(start, end)` narrowed to exclude surrounding whitespace.
 fn trimmed(text: &str, mut start: usize, mut end: usize) -> (usize, usize) {
     let bytes = text.as_bytes();
     while start < end && bytes[start].is_ascii_whitespace() {
@@ -601,7 +470,6 @@ fn trimmed(text: &str, mut start: usize, mut end: usize) -> (usize, usize) {
     (start, end)
 }
 
-/// The index of the `)` that closes the `(` at `open`, skipping strings.
 fn matching_paren(text: &str, open: usize) -> Option<usize> {
     let mut depth = 0i32;
     let mut in_str: Option<char> = None;
@@ -632,8 +500,6 @@ fn matching_paren(text: &str, open: usize) -> Option<usize> {
     None
 }
 
-/// The top-level comma-separated spans of a call's argument list, as byte
-/// offsets into `inner`.
 fn arg_spans(inner: &str) -> Vec<(usize, usize)> {
     let mut out = Vec::new();
     let mut depth = 0i32;
@@ -666,9 +532,6 @@ fn arg_spans(inner: &str) -> Vec<(usize, usize)> {
     out
 }
 
-/// RG10: a measurement is read before the attack and again after it. Replace
-/// the earlier read with `0`, leaving the assertion over the later read, which
-/// is then the only measurement the claim rests on.
 fn drop_baseline(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>) {
     // The claim assertion may be classified as the measured window's check
     // rather than the exploit, so do not require `exploit` here: what matters
@@ -783,9 +646,6 @@ fn drop_baseline(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>)
     }
 }
 
-/// RG11: remove the fork's block number (Solidity), or point a live-cluster
-/// client at mainnet where it already is (Rust and TypeScript, whose URL text
-/// the rule reads).
 fn unpin_fork(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>) {
     for fork in &facts.forks {
         let mutated = if let Some(url) = &fork.live_url {
@@ -861,15 +721,6 @@ fn unpin_fork(path: &str, source: &str, facts: &Facts, out: &mut Vec<Mutant>) {
     }
 }
 
-/// Runs the report and the structural predicate. A mutant is valid when it
-/// parses and the predicate finds the defect in the mutated source. Whether
-/// the tool's rule fires is recorded, not required.
-///
-/// `light` (the gated `--no-gate` pass) skips the rule analysis and the
-/// predicate: the mutant is validated by parsing alone. The gated pass edits
-/// many tests in large files, and re-analysing the whole file per candidate is
-/// O(tests²); the operator already proved the edit is the documented one
-/// structurally.
 #[allow(clippy::too_many_arguments)]
 fn checked(
     path: &str,
@@ -978,9 +829,6 @@ fn refused(
     }
 }
 
-/// The byte span of `text` at `pos` in `source`. The frontends keep the exact
-/// source text of every expression, so the only ambiguity is another copy of
-/// the same text on the same line; the column picks the closest one.
 fn find_span(source: &str, pos: Pos, text: &str) -> Option<(usize, usize)> {
     if text.is_empty() {
         return None;
@@ -1018,8 +866,6 @@ fn line_start(source: &str, line: u32) -> Option<usize> {
     (line as usize == source.split_inclusive('\n').count() + 1).then_some(source.len())
 }
 
-/// The span of the whole line holding `(start, end)`, when the rest of that
-/// line is only whitespace and an optional `;`. Otherwise `None`.
 fn delete_line(source: &str, (start, end): (usize, usize)) -> Option<(usize, usize)> {
     let line_start = source[..start].rfind('\n').map_or(0, |i| i + 1);
     let line_end = source[end..].find('\n').map_or(source.len(), |i| end + i);
@@ -1036,8 +882,6 @@ fn delete_line(source: &str, (start, end): (usize, usize)) -> Option<(usize, usi
     Some((line_start, end))
 }
 
-/// Whether `text` uses `name` as a whole identifier, not as part of a longer
-/// one (`a` is not in `balance`).
 fn mentions(text: &str, name: &str) -> bool {
     if name.is_empty() {
         return false;
@@ -1280,8 +1124,6 @@ fn move_facts(project: &Project, out: &mut Facts) {
     }
 }
 
-/// Whether the assertion is a directional claim (`>`, `<`, `>=`, `<=`), which
-/// is the shape RG10 reads.
 fn is_directional_assertion(text: &str) -> bool {
     let text = compact(text);
     text.contains("assertGt")
@@ -1296,7 +1138,6 @@ fn is_directional_assertion(text: &str) -> bool {
         || text.contains(".lt(")
 }
 
-/// Words that name a measurement, as RG10 reads them.
 const MEASURE_WORDS: &[&str] = &[
     "balance",
     "balances",
@@ -1318,9 +1159,6 @@ fn measure_name(name: &str) -> bool {
         .any(|w| MEASURE_WORDS.contains(&w.as_str()))
 }
 
-/// The text that identifies a measurement read: the callee and every argument
-/// that is not a string literal, so `balances(payer, "before")` and
-/// `balances(payer, "after")` are the same read taken twice.
 fn measure_signature(expr: &Expr) -> Option<String> {
     let crate::ir::ExprKind::Call { callee, args, .. } = &expr.kind else {
         return None;
@@ -1341,9 +1179,6 @@ fn measure_signature(expr: &Expr) -> Option<String> {
     Some(format!("{}({})", name, kept.join(",")))
 }
 
-/// The first measurement read anywhere inside `e`. A declaration usually
-/// wraps the read (`svm.get_balance(..).unwrap()`, `token.balanceOf(..)`), so
-/// the top-level call is `unwrap`, not the measurement.
 fn measure_signature_in(e: &Expr) -> Option<String> {
     if let Some(sig) = measure_signature(e) {
         return Some(sig);
@@ -1381,7 +1216,6 @@ fn live_url(pos: Pos, expr: &Expr) -> Option<String> {
     None
 }
 
-/// A URL that names a live cluster rather than a local validator.
 fn is_live_url(url: &str) -> bool {
     let text = url.trim_matches('"');
     (text.starts_with("http://") || text.starts_with("https://"))

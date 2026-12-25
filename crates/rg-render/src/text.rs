@@ -1,5 +1,3 @@
-//! Human-readable output.
-
 use super::{TOOL, VERSION, sanitize};
 use crate::engine::Report;
 use crate::finding::{Finding, Severity};
@@ -9,8 +7,6 @@ pub struct TextOptions {
     pub color: bool,
     pub show_suppressed: bool,
     pub fail_on: Option<Severity>,
-    /// `--no-fail-on-claims`: the claim table is printed, but it does not
-    /// decide the exit status.
     pub no_fail_on_claims: bool,
 }
 
@@ -59,8 +55,6 @@ fn plural(n: usize, one: &str, many: &str) -> String {
     }
 }
 
-/// Word-wraps `text` into chunks of at most `width` columns. A word longer
-/// than the width gets its own line rather than being cut.
 fn chunks(text: &str, width: usize) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     let mut line = String::new();
@@ -97,7 +91,6 @@ fn columns(cells: &[(String, usize)]) -> String {
     line.trim_end().to_string() + "\n"
 }
 
-/// The claim table: CLAIM / EVIDENCE / STATUS, one row per claim field.
 pub fn claims_table(table: &crate::claims::Table, color: bool) -> String {
     const CLAIM_W: usize = 30;
     const EVIDENCE_W: usize = 44;
@@ -129,7 +122,6 @@ pub fn claims_table(table: &crate::claims::Table, color: bool) -> String {
     out
 }
 
-/// Wraps `text` at `width` columns, indenting every line by `indent` spaces.
 fn wrap(text: &str, indent: usize, width: usize) -> String {
     let pad = " ".repeat(indent);
     let mut out = String::new();

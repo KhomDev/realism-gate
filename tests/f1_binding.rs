@@ -1,28 +1,3 @@
-//! F1: RG02/RG03 fire only on an authority holder the test binds to an actor
-//! that is not the attacker.
-//!
-//! The DEV error classes (P2R-2 §2 F1; two blind readers, kappa 0.72) are
-//! RG02 over-firing on participant keys that the program model says sign an
-//! entry point but that the test never ties to anyone but the attacker:
-//!
-//! - **generated participant**: a key the test generates and funds, with no
-//!   protocol role, signs its own stake/claim/contribution (4 instances);
-//! - **generated creator of its own resource**: a generated key creates a
-//!   resource through a permissionless entry point and then acts on it
-//!   (1 instance);
-//! - **unbound fragment participant**: an extracted fragment uses a key whose
-//!   origin it does not show to contribute or reclaim (3 instances);
-//! - **unbound fragment creator**: the same, for the key that created the
-//!   resource and then reconfigures or drains it (4 instances).
-//!
-//! Each of the 12 instances has a must-not-fire fixture below, and each class
-//! has a must-still-fire twin that differs only by a binding. The fixtures
-//! are synthetic: the programs (`pledgebox`, `yieldfarm`, `questboard`) and the
-//! tests were written for this file, not copied from the corpus.
-//!
-//! Every fixture runs through the binary with `--model-target`, as the DEV
-//! run did.
-
 use proptest::prelude::*;
 use realism_gate::engine::{Options, analyze};
 use realism_gate::project::Project;
@@ -213,7 +188,6 @@ pub struct SetHostBadge<'info> {
 }
 "#;
 
-/// A fresh scratch directory under the system temp dir, unique per test.
 fn scratch(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("rg-f1-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -221,7 +195,6 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// Writes the synthetic programs as an Anchor checkout under `dir/target`.
 fn write_target(dir: &Path) -> PathBuf {
     let target = dir.join("target-checkout");
     std::fs::create_dir_all(target.join("programs/suite/src")).unwrap();
@@ -229,7 +202,6 @@ fn write_target(dir: &Path) -> PathBuf {
     target
 }
 
-/// The program model the library-level tests share.
 fn model() -> &'static rg_program::ProgramModel {
     static MODEL: OnceLock<rg_program::ProgramModel> = OnceLock::new();
     MODEL.get_or_init(|| {
@@ -239,15 +211,12 @@ fn model() -> &'static rg_program::ProgramModel {
     })
 }
 
-/// One finding: rule and line.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Hit {
     rule: String,
     line: u64,
 }
 
-/// Runs the binary on one test file, with `--model-target`, and returns the
-/// active findings and the raw stdout.
 fn run_cli(name: &str, file: &str, source: &str, fragment: bool) -> (Vec<Hit>, Vec<u8>) {
     let dir = scratch(name);
     let target = write_target(&dir);
@@ -313,8 +282,6 @@ fn fragment_hits(name: &str, source: &str) -> Vec<Hit> {
     run_cli(name, "poc.ts", source, true).0
 }
 
-/// The 1-based line of the first line of `source` that contains `needle`
-/// after the line containing `after`.
 fn line_of(source: &str, after: &str, needle: &str) -> u64 {
     let start = source
         .lines()
@@ -346,9 +313,6 @@ import { assert } from "chai";
 // ---------------------------------------------------------------------------
 // Class: generated participant with no protocol role (4 DEV instances)
 
-/// Instances 1 and 2: a generated, airdropped staker locks and claims. The
-/// program says both entry points need the staker's signature; nothing makes
-/// the staker anyone but the attacker's own key.
 fn generated_staker(binding: &str) -> String {
     format!(
         r#"{TS_HEAD}
@@ -416,8 +380,6 @@ fn f1_generated_participant_staker_still_fires_when_a_protocol_role_binds_it() {
     assert!(!fired(&h, "RG02").is_empty(), "{h:?}");
 }
 
-/// Instances 3 and 4: the organizer is the provider wallet with no protocol
-/// role, and a generated, airdropped backer pledges in two tests.
 fn wallet_organizer_backer(binding: &str) -> String {
     format!(
         r#"{TS_HEAD}
@@ -559,7 +521,6 @@ fn f1_generated_creator_of_own_resource_still_fires_when_the_owner_badges_it() {
 // creator (4 DEV instances). A fragment pasted from a report omits where its
 // keys come from.
 
-/// Instances 6 (pledge), 7 (set_closing_time) and 8 (reclaim).
 fn fragment_pledge_reclaim(binding: &str) -> String {
     format!(
         r#"{binding}// Open the campaign with a goal of 5
@@ -616,7 +577,6 @@ fn f1_unbound_fragment_participant_still_fires_when_the_fragment_binds_it() {
     assert!(!fired(&h, "RG02").is_empty(), "{h:?}");
 }
 
-/// Instances 9 (pledge) and 10 (collect).
 fn fragment_collect(binding: &str) -> String {
     format!(
         r#"{binding}await program.methods.openCampaign(new anchor.BN(5_000))
@@ -659,7 +619,6 @@ fn f1_unbound_fragment_creator_still_fires_when_the_fragment_binds_it() {
     assert!(!fired(&h, "RG02").is_empty(), "{h:?}");
 }
 
-/// Instances 11 and 12: the organizer sets the closing time twice.
 fn fragment_double_set(binding: &str) -> String {
     format!(
         r#"{binding}
@@ -892,8 +851,6 @@ fn f1_cli_output_is_byte_identical_across_runs() {
 // ---------------------------------------------------------------------------
 // Property: removing a binding never adds a flag
 
-/// The binding lines a generated test may carry, each one evidence that a
-/// holder is bound to an actor that is not the attacker.
 const BINDINGS: &[&str] = &[
     // The staker is loaded rather than generated.
     "    const staker = Keypair.fromSecretKey(Uint8Array.from(STAKER_SECRET));",
@@ -959,10 +916,6 @@ fn privilege_flags(src: &str) -> Vec<(String, u32)> {
         .collect()
 }
 
-/// Line numbers shift when a binding line is removed; compare RG02 by rule
-/// and by the line's text instead. RG03 reports once per test, at the first
-/// exploit step it applies to, so it is compared by presence: a binding line
-/// that is itself an exploit step can move that one report without adding one.
 fn flags_by_text(src: &str) -> Vec<(String, String)> {
     let lines: Vec<&str> = src.lines().collect();
     let mut out: Vec<(String, String)> = privilege_flags(src)

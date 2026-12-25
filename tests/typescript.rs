@@ -1,7 +1,3 @@
-//! Anchor TypeScript tests: which files are read, how mocha's structure is
-//! traced, where findings are placed, and how suppressions, the CLI and the
-//! rule pages apply to them.
-
 use realism_gate::Severity::Note;
 use realism_gate::engine::{Options, Report, analyze};
 use realism_gate::project::{Project, discover};
@@ -208,7 +204,6 @@ it("drains", async () => {
     assert_eq!(rules, vec![("RG02", 10)], "{:?}", r.findings);
 }
 
-/// The scene every TypeScript rule-page example runs in.
 const EXAMPLE_PRELUDE: &str = r#"
 import * as anchor from "@coral-xyz/anchor";
 import { BN, Program } from "@coral-xyz/anchor";
@@ -233,7 +228,6 @@ fn example_rules(snippet: &str) -> Vec<&'static str> {
     r.active().map(|f| f.rule).collect()
 }
 
-/// Every TypeScript example in the rule pages does what the page says.
 #[test]
 fn typescript_examples_in_the_rule_pages_are_true() {
     use realism_gate::rules::{RULES, SolanaNotes};
@@ -259,7 +253,6 @@ fn typescript_examples_in_the_rule_pages_are_true() {
     }
 }
 
-/// A scratch Anchor workspace: tests live in `tests/`.
 fn anchor_workspace(name: &str, files: &[(&str, &str)]) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);

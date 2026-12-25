@@ -1,13 +1,3 @@
-//! The execution trace of one test: what runs, in what order, and in which
-//! phase.
-//!
-//! A Foundry test runs state-variable initializers and constructors, then
-//! `setUp()`, then the test function. Helper functions the test calls are
-//! inlined at the call site, so a prank inside `_attack()` is seen exactly
-//! where it happens. Externally callable functions that are neither tests nor
-//! `setUp` (flash-loan callbacks, `receive`, `fallback`) run when a protocol
-//! calls back into the test contract; they form a third phase.
-
 use crate::cheatcall;
 use crate::ir::{Expr, ExprKind, FnKind, Function, Pos, Stmt, StmtKind};
 use crate::project::{Project, Suite, is_test_function};
@@ -15,41 +5,27 @@ use std::collections::HashMap;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Phase {
-    /// Initializers, constructors and `setUp()`: the world the PoC builds.
     Setup,
-    /// The test function and the helpers it calls: the exploit itself.
     Test,
-    /// Callbacks into the test contract made during the exploit.
     Callback,
 }
 
 impl Phase {
-    /// Whether this phase is part of the exploit rather than its setup.
     pub fn is_exploit(self) -> bool {
         matches!(self, Phase::Test | Phase::Callback)
     }
 }
 
-/// How a call is interpreted.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CallClass {
-    /// A `vm.*` cheatcode.
     Cheat,
-    /// A forge-std helper called without a receiver: `deal`, `hoax`, ...
     StdCheat,
-    /// Any check that fails the test: `assert*`, `require`, `vm.expect*`.
     Assert,
-    /// `console.log` and friends.
     Log,
-    /// A language builtin or a library call: `keccak256`, `abi.encode`, ...
     Builtin,
-    /// A type conversion: `address(x)`, `IERC20(x)`.
     Cast,
-    /// A call to a function of the test contract. Resolved ones are inlined.
     Internal,
-    /// A call to another contract.
     External,
-    /// `new T(...)`.
     Deploy(String),
 }
 
@@ -65,13 +41,11 @@ pub struct Call<'p> {
 #[derive(Debug, Clone)]
 pub enum OpKind<'p> {
     Call(Call<'p>),
-    /// `target = value`, from an assignment or a declaration.
     Assign {
         target: String,
         ty: Option<String>,
         value: Option<&'p Expr>,
     },
-    /// `emit name(args)`.
     Emit {
         event: String,
         args: &'p [Expr],
@@ -82,10 +56,8 @@ pub enum OpKind<'p> {
 pub struct Op<'p> {
     pub kind: OpKind<'p>,
     pub phase: Phase,
-    /// Index of the file the op is written in.
     pub unit: usize,
     pub pos: Pos,
-    /// The function the op is written in.
     pub function: String,
 }
 
@@ -98,11 +70,8 @@ impl<'p> Op<'p> {
     }
 }
 
-/// Receivers whose member calls are cheatcodes. `vm` is the forge-std name;
-/// the others appear in older harnesses that declare the interface themselves.
 pub const CHEAT_RECEIVERS: &[&str] = &["vm", "cheats", "hevm", "cheat", "cheatcodes", "VM"];
 
-/// forge-std helpers inherited from `Test` and called without a receiver.
 pub const STD_CHEATS: &[&str] = &[
     "deal",
     "hoax",
@@ -137,7 +106,6 @@ const BUILTIN_RECEIVERS: &[&str] = &["abi", "string", "bytes", "block", "msg", "
 
 const LOG_RECEIVERS: &[&str] = &["console", "console2", "safeconsole"];
 
-/// Names that fail the test when their condition does not hold.
 pub fn is_assert_name(name: &str) -> bool {
     name.starts_with("assert")
         || name == "require"
@@ -149,12 +117,10 @@ pub fn is_assert_name(name: &str) -> bool {
         || name == "expectCall"
 }
 
-/// The full ordered trace of one test.
 #[derive(Debug)]
 pub struct Trace<'p> {
     pub ops: Vec<Op<'p>>,
     pub test: &'p Function,
-    /// The test function's position in the suite's linearization.
     pub test_pos: usize,
 }
 
@@ -167,19 +133,12 @@ impl<'p> Trace<'p> {
     }
 }
 
-/// Who sends a call.
 #[derive(Debug, Clone, Copy)]
 pub enum Sender<'p> {
-    /// The test contract itself.
     This,
-    /// The address the most recent prank, hoax or broadcast switched to.
     Switched(&'p Expr),
 }
 
-/// Replays the trace's sender switches. A one-shot prank applies to the next
-/// external call or deployment; a persistent one lasts until it is stopped or
-/// replaced. Each phase starts as the test contract, which is how Foundry runs
-/// `setUp()`, the test, and a callback the protocol triggers.
 pub fn replay_senders<'p>(trace: &Trace<'p>) -> (Vec<Option<Sender<'p>>>, Vec<(usize, &'p Expr)>) {
     let mut senders = vec![None; trace.ops.len()];
     let mut switches = Vec::new();
@@ -239,17 +198,10 @@ pub fn replay_senders<'p>(trace: &Trace<'p>) -> (Vec<Option<Sender<'p>>>, Vec<(u
 
 const MAX_INLINE_DEPTH: usize = 8;
 
-/// The part of a test's trace that does not depend on the test: state
-/// initializers, constructors, `setUp()`, and the callbacks a protocol can
-/// trigger. One suite shares one base across all its tests. Without it, the
-/// callback scan (every function in every contract, per test) made the run
-/// quadratic in the number of test functions.
 pub struct SuiteBase<'p> {
     setup: Vec<Op<'p>>,
     callbacks: Vec<Op<'p>>,
-    /// The most-derived definition of each function with a body, by name.
     positions: HashMap<String, usize>,
-    /// The last value the setup assigns to each name.
     values: HashMap<String, &'p Expr>,
 }
 
@@ -337,10 +289,7 @@ struct Builder<'p, 's> {
     project: &'p Project,
     suite: &'s Suite<'p>,
     ops: Vec<Op<'p>>,
-    /// (linearization index, function name) of each function being walked.
     stack: Vec<(usize, String)>,
-    /// The last value assigned to each name, for following an alias of `vm`
-    /// and a payload built before the call.
     values: HashMap<String, &'p Expr>,
 }
 
@@ -349,8 +298,6 @@ pub fn build<'p>(project: &'p Project, suite: &Suite<'p>, test: &'p Function) ->
     build_with(project, suite, test, &base)
 }
 
-/// Builds one test's trace from a suite base shared by every test in the
-/// suite. `test_pos` is the test's position in the linearization.
 pub fn build_with<'p>(
     project: &'p Project,
     suite: &Suite<'p>,
@@ -387,8 +334,6 @@ impl<'p> Builder<'p, '_> {
         };
     }
 
-    /// The cheatcode an external call runs, when it goes to the cheatcode
-    /// address through an alias or a low-level call.
     fn cheatcode(&self, callee: &'p Expr, args: &'p [Expr]) -> Option<(String, &'p [Expr])> {
         let resolve = |n: &str| self.values.get(n).copied();
         if let Some(found) = cheatcall::low_level(callee, args, &resolve) {
@@ -411,9 +356,6 @@ impl<'p> Builder<'p, '_> {
         self.walk_modified(pos, f, 0, phase);
     }
 
-    /// Runs `f` wrapped in its modifiers from index `from` on. Each modifier's
-    /// body runs in place, and its `_;` runs the rest of the chain, so a
-    /// `balanceLog` modifier's before/after reads land around the test body.
     fn walk_modified(&mut self, pos: usize, f: &'p Function, from: usize, phase: Phase) {
         for (i, name) in f.modifiers.iter().enumerate().skip(from) {
             let Some((mpos, m)) = self.suite.function(name) else {
@@ -493,7 +435,6 @@ impl<'p> Builder<'p, '_> {
         }
     }
 
-    /// Post-order: an expression's sub-expressions run before it does.
     fn visit(&mut self, e: &'p Expr, phase: Phase, unit: usize, function: &str) {
         match &e.kind {
             ExprKind::Call { callee, args, .. } => {

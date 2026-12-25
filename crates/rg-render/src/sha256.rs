@@ -1,10 +1,3 @@
-//! SHA-256, so the evidence card can hash a PoC and a report without a
-//! dependency. The crate has no hashing dependency, and adding one would put a
-//! build-time pin where nothing needs one.
-//!
-//! This is the ordinary FIPS 180-4 construction, checked against the NIST test
-//! vectors in the tests at the bottom.
-
 const K: [u32; 64] = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
     0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -20,7 +13,6 @@ const H0: [u32; 8] = [
     0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19,
 ];
 
-/// The SHA-256 digest of `data`, lowercase hex.
 pub fn hex(data: &[u8]) -> String {
     let digest = digest(data);
     let mut out = String::with_capacity(64);
@@ -30,7 +22,6 @@ pub fn hex(data: &[u8]) -> String {
     out
 }
 
-/// The 32 raw digest bytes.
 pub fn digest(data: &[u8]) -> [u8; 32] {
     let mut h = H0;
     let mut message = data.to_vec();

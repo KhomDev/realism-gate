@@ -1,15 +1,3 @@
-//! A1: RG09 must not call an assertion "cannot fail" by substituting a
-//! snapshot that was taken before the attack.
-//!
-//! The 1.5.4 change resolved a local with one assignment to that assignment's
-//! text. `let before = svm.get_account(&market).unwrap(); send(..);
-//! assert_eq!(svm.get_account(&market).unwrap(), before)` then looked like
-//! `x == x`, although the transaction may have changed the account between the
-//! binding and the assertion.
-//!
-//! Every fixture here is synthetic: a few lines written for this file, never
-//! third-party PoC text.
-
 use proptest::prelude::*;
 use realism_gate::engine::{Options, Report, analyze};
 use realism_gate::project::Project;
@@ -257,8 +245,6 @@ const PURE_LOCALS: &[(&str, &str)] = &[
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(24))]
 
-    /// Any state-changing call inserted between the snapshot binding and its
-    /// assertion must silence RG09: the two reads are no longer provably equal.
     #[test]
     fn inserting_a_state_change_silences_the_snapshot(
         changer in prop::sample::select(STATE_CHANGERS),
@@ -273,8 +259,6 @@ proptest! {
         prop_assert!(!rules.contains(&"RG09"), "{} -> {:?}", changer, rules);
     }
 
-    /// A local bound to a constant expression is still a tautology, with or
-    /// without a transaction in between.
     #[test]
     fn a_pure_local_still_fires(
         (binding, assertion) in prop::sample::select(PURE_LOCALS),

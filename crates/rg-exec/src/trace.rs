@@ -1,14 +1,3 @@
-//! Reads the call trace of a finished `forge test --json -vvvv` run and
-//! reports the cheatcodes that did the attacker's work.
-//!
-//! This module starts nothing and opens no file: it takes forge's JSON and the
-//! contracts forge compiled. The container that produces them is in
-//! [`crate::container`].
-//!
-//! A trace shows a cheatcode however the source spelled it, which is what the
-//! static rules cannot promise. It shows only what ran, so a clean result is
-//! about these tests on these inputs. See `docs/trace.md`.
-
 use serde::{Deserialize, Serialize};
 use sha3::{Digest, Keccak256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -17,12 +6,10 @@ pub type Address = [u8; 20];
 type Word = [u8; 32];
 type Selector = u32;
 
-/// `address(uint160(uint256(keccak256("hevm cheat code"))))`.
 const CHEATCODES: Address = [
     0x71, 0x09, 0x70, 0x9e, 0xcf, 0xa9, 0x1a, 0x80, 0x62, 0x6f, 0xf3, 0x98, 0x9d, 0x68, 0xf6, 0x7f,
     0x5b, 0x1d, 0xd1, 0x2d,
 ];
-/// Hardhat's `console.log`. Forge answers it before it applies a prank.
 const CONSOLE: Address = [
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0x63, 0x6f, 0x6e, 0x73, 0x6f, 0x6c, 0x65, 0x2e, 0x6c, 0x6f, 0x67,
 ];
@@ -34,7 +21,6 @@ const ETCH: Selector = 0xb4d6c782;
 const STOP_PRANK: Selector = 0x90c5013b;
 const BALANCE_OF: Selector = 0x70a08231;
 
-/// Every overload in forge 1.5.1. The flag is "one call only".
 const PRANKS: [(Selector, &str, bool); 8] = [
     (0xca669fa7, "prank", true),
     (0x47e50cce, "prank", true),
@@ -46,11 +32,6 @@ const PRANKS: [(Selector, &str, bool); 8] = [
     (0x4eb859b5, "startPrank", false),
 ];
 
-/// Cheatcodes of forge 1.5.1 that change who acts, what a contract holds or
-/// what a call returns, and that this reader does not model. One of them in a
-/// run means the result cannot be "nothing found". The list was read from
-/// forge 1.5.1's own `cheatcodes.json`; it is one reason the runner accepts
-/// only that version.
 const NOT_MODELLED: [(Selector, &str); 48] = [
     (0xb96213e4, "mockCall"),
     (0x81409b91, "mockCall"),
@@ -102,7 +83,6 @@ const NOT_MODELLED: [(Selector, &str); 48] = [
     (0x0199a220, "rpc"),
 ];
 
-/// Setup calls that hand an address power over the contract they are sent to.
 const GRANTS: [&str; 14] = [
     "transferownership",
     "grantrole",
@@ -120,29 +100,19 @@ const GRANTS: [&str; 14] = [
     "setpendingowner",
 ];
 
-/// Call frames deeper than this are refused; the EVM stops at 1024.
 const MAX_DEPTH: usize = 1100;
 
-/// One compiled contract, from forge's own build output.
 #[derive(Debug, Clone, Default)]
 pub struct Artifact {
     pub name: String,
-    /// The file that declares it, relative to the project.
     pub source: String,
-    /// Creation code without constructor arguments, up to the first library
-    /// placeholder.
     pub creation: Vec<u8>,
-    /// The length of the whole creation code, where the arguments start.
     pub creation_len: usize,
-    /// Which 32-byte head words of the constructor arguments are addresses.
     pub constructor_addresses: Vec<bool>,
-    /// Function names by selector.
     pub methods: BTreeMap<Selector, String>,
 }
 
 impl Artifact {
-    /// Reads one `out/File.sol/Name.json`. `None` for an interface, an
-    /// abstract contract, or a file that is not an artifact.
     pub fn from_json(text: &str) -> Option<Artifact> {
         let v: serde_json::Value = serde_json::from_str(text).ok()?;
         let object = v.get("bytecode")?.get("object")?.as_str()?;
@@ -188,8 +158,6 @@ impl Artifact {
     }
 }
 
-/// Marks the static head words of an ABI parameter list. A dynamic value has
-/// one head word, its offset, which is not an address.
 fn head_words(inputs: Option<&serde_json::Value>, out: &mut Vec<bool>, depth: usize) {
     let Some(inputs) = inputs.and_then(|i| i.as_array()) else {
         return;
@@ -208,8 +176,6 @@ fn head_words(inputs: Option<&serde_json::Value>, out: &mut Vec<bool>, depth: us
     }
 }
 
-/// `address[3]` as `("address", 3)`. Larger or nested arrays are left as one
-/// word, which can only miss an address.
 fn fixed_array(ty: &str) -> Option<(&str, usize)> {
     let (base, rest) = ty.split_once('[')?;
     let len: usize = rest.strip_suffix(']')?.parse().ok()?;
@@ -229,7 +195,6 @@ fn is_dynamic(input: &serde_json::Value, depth: usize) -> bool {
             .is_some_and(|c| c.iter().any(|i| is_dynamic(i, depth + 1)))
 }
 
-/// What the reader says about one PoC file.
 #[derive(Debug, Clone, Serialize)]
 pub struct Report {
     pub verdict: Verdict,
@@ -239,12 +204,8 @@ pub struct Report {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Verdict {
-    /// A cheatcode acted on the target or for a privileged account.
     Found,
-    /// Nothing was found, but some test did not run to a pass or used
-    /// something this reader does not judge. Never treated as clean.
     Incomplete,
-    /// Every test ran, and no modelled cheatcode acted on the target.
     NothingFound,
 }
 
@@ -252,24 +213,17 @@ pub enum Verdict {
 pub struct TestReport {
     pub suite: String,
     pub test: String,
-    /// Why this test is no evidence either way: it failed, was skipped, or
-    /// left no execution trace.
     pub not_checked: Option<String>,
     pub findings: Vec<TraceFinding>,
-    /// Actions that a person has to judge.
     pub unjudged: Vec<String>,
-    /// Actions that were seen and are fair on their own.
     pub notes: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 pub struct TraceFinding {
-    /// The static rule that describes the same trick.
     pub rule: &'static str,
-    /// `exploit` or `setUp`.
     pub phase: &'static str,
     pub message: String,
-    /// The start of the raw call, so a wrong mapping can be seen.
     pub raw: String,
 }
 
@@ -285,7 +239,6 @@ struct TestJson {
     reason: Option<String>,
     #[serde(default)]
     traces: Vec<(String, ArenaJson)>,
-    /// `{"Unit": …}`, `{"Fuzz": …}`, `{"Invariant": …}`.
     #[serde(default)]
     kind: BTreeMap<String, serde_json::Value>,
 }
@@ -329,7 +282,6 @@ impl Call {
     fn selector(&self) -> Option<Selector> {
         Some(u32::from_be_bytes(self.data.get(..4)?.try_into().ok()?))
     }
-    /// The 32-byte argument word at `i`.
     fn word(&self, i: usize) -> Option<Word> {
         let start = 4 + i * 32;
         self.data.get(start..start + 32)?.try_into().ok()
@@ -339,7 +291,6 @@ impl Call {
     }
 }
 
-/// Reads forge's JSON. An unexpected shape is an error, never a clean result.
 pub fn read(json: &str, artifacts: &[Artifact], poc: &str) -> Result<Report, String> {
     let suites: BTreeMap<String, SuiteJson> = serde_json::from_str(json.trim())
         .map_err(|e| format!("forge's output is not the JSON this version reads: {e}"))?;
@@ -417,9 +368,6 @@ fn read_test(
     })
 }
 
-/// Checks the arena and flattens it. Forge numbers the nodes in the order the
-/// calls started, so the index is the clock. `ok` is false inside a frame that
-/// reverted, because its effects were undone.
 fn calls(arena: ArenaJson) -> Result<Vec<(Call, bool)>, String> {
     let mut out: Vec<(Call, bool)> = Vec::with_capacity(arena.arena.len());
     for (i, node) in arena.arena.into_iter().enumerate() {
@@ -488,22 +436,16 @@ struct Prank {
 
 struct Created<'a> {
     phase: Phase,
-    /// Who the chain saw as the creator, with a prank applied.
     creator: Address,
     artifact: Option<&'a Artifact>,
-    /// `etch` put the code here; no contract was deployed.
     etched: bool,
-    /// Addresses in the constructor arguments.
     given: BTreeSet<Address>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Role {
-    /// The code under test.
     Target,
-    /// Supplied by the PoC, and nothing here shows which side it is on.
     Unclear,
-    /// The PoC's own helper, or an address no contract was created at.
     Own,
 }
 
@@ -518,18 +460,13 @@ struct Run<'a> {
     artifacts: &'a [Artifact],
     poc: &'a str,
     test_contract: Option<Address>,
-    /// Some contract comes from outside the PoC's own files.
     has_project_code: bool,
-    /// Some contract the PoC declares was deployed before the exploit.
     has_setup_code: bool,
     created: BTreeMap<Address, Created<'a>>,
-    /// Address, and the contract and function that gave it power.
     granted: BTreeMap<Address, (Address, String)>,
     pranks: BTreeMap<usize, Prank>,
-    /// What `load` returned since the last call that could change storage.
     loads: BTreeMap<(Address, Word), Word>,
     writes: BTreeMap<(Address, Word), Write>,
-    /// What `balanceOf(holder)` returned since the last write to the token.
     balances: BTreeMap<(Address, Address), Word>,
     findings: BTreeSet<TraceFinding>,
     unjudged: BTreeSet<String>,
@@ -556,10 +493,6 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// The sender the chain saw. Forge's trace shows the real caller even
-    /// under a prank, so the pranks are replayed. Forge applies one to calls
-    /// made at the depth it was set, by the contract that set it, and any such
-    /// call (static, delegate or to a precompile too) uses up a single one.
     fn sender(&mut self, call: &Call) -> (Address, Option<&'static str>) {
         let Some(p) = self.pranks.get(&call.depth) else {
             return (call.caller, None);
@@ -574,7 +507,6 @@ impl<'a> Run<'a> {
         (sender, Some(name))
     }
 
-    /// Follows a prank cheatcode. True when `call` was one.
     fn prank(&mut self, call: &Call) -> bool {
         let Some(selector) = call.selector() else {
             return false;
@@ -604,8 +536,6 @@ impl<'a> Run<'a> {
         true
     }
 
-    /// First pass: which contracts exist, who made them and who was given
-    /// power over them.
     fn collect(&mut self, phase: Phase, calls: &[(Call, bool)]) {
         for (call, ok) in calls {
             if call.to == CHEATCODES {
@@ -678,8 +608,6 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// The contract whose creation code this is. When two compile to the same
-    /// code, the one outside the test directories wins.
     fn identify(&self, data: &[u8]) -> Option<&'a Artifact> {
         self.artifacts
             .iter()
@@ -687,7 +615,6 @@ impl<'a> Run<'a> {
             .max_by_key(|a| (a.creation.len(), !self.is_test_file(&a.source)))
     }
 
-    /// Whether a source file belongs to the PoC rather than to the project.
     fn is_test_file(&self, source: &str) -> bool {
         source == self.poc
             || source.ends_with(".t.sol")
@@ -719,7 +646,6 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// `Vault (src/Vault.sol)`, or the address when the code is unknown.
     fn label(&self, address: &Address) -> String {
         if Some(*address) == self.test_contract {
             return "the test contract".into();
@@ -806,8 +732,6 @@ impl<'a> Run<'a> {
         }
     }
 
-    /// Why acting as `sender` is not something an attacker could do, and
-    /// whether that is certain enough to report.
     fn power(&self, sender: &Address) -> Option<(String, bool)> {
         if self.created.contains_key(sender) {
             return match self.role(sender) {
@@ -934,8 +858,6 @@ impl<'a> Run<'a> {
         self.by_role(&to, "RG05", phase, message, raw(call));
     }
 
-    /// Reports the storage writes that are still in place. Values read before
-    /// this point say nothing about the storage after it.
     fn commit_writes(&mut self) {
         self.loads.clear();
         for ((target, slot), write) in std::mem::take(&mut self.writes) {
@@ -965,9 +887,6 @@ impl<'a> Run<'a> {
         self.balances.clear();
     }
 
-    /// The account whose token balance this slot holds. Two things have to
-    /// agree: the token's own `balanceOf(holder)` returns the written value,
-    /// and the slot is where a mapping keeps that holder's entry.
     fn funded_holder(&self, token: &Address, slot: &Word, value: &Word) -> Option<Address> {
         self.balances
             .range((*token, [0; 20])..=(*token, [0xff; 20]))
@@ -1006,7 +925,6 @@ impl<'a> Run<'a> {
     }
 }
 
-/// The addresses in the constructor arguments that follow the creation code.
 fn given(artifact: Option<&Artifact>, data: &[u8]) -> BTreeSet<Address> {
     let (start, types) = match artifact {
         Some(a) => (a.creation_len, a.constructor_addresses.as_slice()),
@@ -1036,11 +954,7 @@ fn given(artifact: Option<&Artifact>, data: &[u8]) -> BTreeSet<Address> {
     out
 }
 
-/// Whether `slot` is `mapping(address => _)[holder]` for a mapping declared in
-/// the first 256 slots (Solidity or Vyper order) or in OpenZeppelin's
-/// namespaced ERC-20 storage.
 fn is_entry_of(slot: &Word, holder: &Address) -> bool {
-    /// `erc7201:openzeppelin.storage.ERC20`.
     const OZ_ERC20: Word = [
         0x52, 0xc6, 0x32, 0x47, 0xe1, 0xf4, 0x7d, 0xb1, 0x9d, 0x5c, 0xe0, 0x46, 0x00, 0x30, 0xc4,
         0x97, 0xf0, 0x67, 0xca, 0x4c, 0xeb, 0xf7, 0x1b, 0xa9, 0x8e, 0xea, 0xda, 0xbe, 0x20, 0xba,
@@ -1067,7 +981,6 @@ fn address_of(word: &Word) -> Address {
     out
 }
 
-/// Small values in decimal, the rest in hex.
 fn number(word: &Word) -> String {
     match word[..16].iter().all(|b| *b == 0) {
         true => {
@@ -1109,8 +1022,6 @@ fn unhex(text: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
-/// Text from the project under review, made safe to print: no control or
-/// direction-changing characters, and a bounded length.
 pub(crate) fn clean(text: &str) -> String {
     const LIMIT: usize = 300;
     let mut out: String = text

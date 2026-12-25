@@ -1,12 +1,3 @@
-//! Runs a PoC once in a locked-down container and hands forge's trace to
-//! [`crate::trace`].
-//!
-//! There is no way to run it on the host. The container has no network, no
-//! capabilities, a read-only file system and none of the caller's environment.
-//! It sees a copy of the project, read-only, and one empty directory for the
-//! compiler output. The project's `foundry.toml` is not used: a new one is
-//! written that carries over only the settings listed in `settings.rs`.
-
 use crate::settings::{self, Use};
 use crate::trace::{Artifact, Report, clean, read};
 use crate::{
@@ -19,14 +10,10 @@ use std::path::{Component, Path, PathBuf};
 use std::process::Stdio;
 use std::time::Duration;
 
-/// The forge version whose trace format and cheatcode list were read.
 pub const FORGE_VERSION: &str = "1.5.1";
 pub const DEFAULT_IMAGE: &str = "realism-gate-trace:1.5.1";
-/// Builds [`DEFAULT_IMAGE`].
 pub const DOCKERFILE: &str = include_str!("../trace.Dockerfile");
 
-/// The limit inside the container. The caller waits a little longer, so forge
-/// is stopped even when this process is gone.
 const RUN_SECONDS: u64 = 600;
 const GRACE_SECONDS: u64 = 60;
 
@@ -36,11 +23,9 @@ const MAX_ARTIFACTS: usize = 20_000;
 
 #[derive(Debug, Clone)]
 pub struct TraceRequest {
-    /// The Foundry test file, relative to `root` (or absolute and inside it).
     pub poc: PathBuf,
     pub match_test: Option<String>,
     pub root: PathBuf,
-    /// `docker`, or a command that takes the same arguments, such as `podman`.
     pub engine: PathBuf,
     pub image: String,
 }
@@ -48,7 +33,6 @@ pub struct TraceRequest {
 #[derive(Debug, Clone)]
 pub struct TraceRun {
     pub report: Report,
-    /// Settings of the project's `foundry.toml` that were left out.
     pub ignored_settings: Vec<String>,
 }
 
@@ -112,7 +96,6 @@ fn trace_inner(req: &TraceRequest) -> Result<TraceRun, VerifyError> {
     })
 }
 
-/// Everything between the engine's name and forge's own arguments.
 fn run_args(
     name: &str,
     project: &Path,
@@ -184,8 +167,6 @@ fn forge_args(poc: &str, match_test: Option<&str>) -> Vec<String> {
     args
 }
 
-/// On Linux a bind mount keeps the caller's ownership, so the container runs
-/// as the owner of the output directory. Docker Desktop maps it by itself.
 #[cfg(unix)]
 fn user_of(dir: &Path) -> Option<String> {
     use std::os::unix::fs::MetadataExt;
@@ -278,8 +259,6 @@ fn hint(stdout: &str, stderr: &[u8]) -> &'static str {
     }
 }
 
-/// The PoC as forge's `--match-path` sees it: relative, with `/`, and with no
-/// character that would make the glob match another file.
 fn poc_path(poc: &Path, root: &Path) -> Result<String, VerifyError> {
     let bad = |why: &str| VerifyError(format!("{}: {why}", display_path(poc)));
     let relative = if poc.is_absolute() {
@@ -310,8 +289,6 @@ fn poc_path(poc: &Path, root: &Path) -> Result<String, VerifyError> {
     Ok(path)
 }
 
-/// The contracts forge compiled. The directory was written inside the
-/// container, so links are not followed and the amount read is bounded.
 fn artifacts(out: &Path) -> Result<Vec<Artifact>, VerifyError> {
     let fail = |path: &Path, e: std::io::Error| VerifyError(format!("{}: {e}", display_path(path)));
     let mut found = Vec::new();
@@ -347,7 +324,6 @@ fn artifacts(out: &Path) -> Result<Vec<Artifact>, VerifyError> {
 mod tests {
     use super::*;
 
-    /// The list itself is tested in `settings.rs`; this is what differs here.
     #[test]
     fn trace_leaves_out_what_its_container_cannot_use_or_would_misread() {
         let config = r#"

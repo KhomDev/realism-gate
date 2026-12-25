@@ -1,13 +1,3 @@
-//! The rules, as they apply to Solana program tests.
-//!
-//! The rule ids are the Solidity ones: each rule is a way a passing PoC
-//! proves less than it claims, and that does not depend on the language. What
-//! changes is the evidence. `vm.store` becomes `set_account` on a program's
-//! account, `vm.prank(admin)` becomes a transaction `admin` signs, an
-//! unpinned fork becomes a test that reads accounts from a live RPC.
-//!
-//! RG07 (mocked calls) has no Solana counterpart and is not checked here.
-
 use super::env::{Class, Env};
 use super::harness::Event;
 use super::ir::Dialect;
@@ -20,30 +10,17 @@ use rg_model::exploit::{self, AuthoritySource, Phase, StepKind};
 use rg_program::ProgramModel;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// One transaction in the trace: its op and the keys that sign it. Only
-/// RG01's grant-timing question needs it (who signs the first transaction at
-/// or after a grant); every phase question goes to the model.
 struct Tx {
     op: usize,
     signers: Vec<String>,
 }
 
-/// Everything a rule can look at for one test.
 pub struct Ctx<'p, 'a> {
     pub trace: &'a Trace<'p>,
     pub env: &'a Env<'p>,
-    /// The exploit model: actors, steps, mutations, assertions and phases. It
-    /// is the one phase source: a rule asks [`exploit::TestModel::phase_at`] /
-    /// [`exploit::TestModel::op_is_exploit`], never its own boundary.
     pub model: exploit::TestModel,
-    /// The test is a negative/control test: it shows the attack failing, or
-    /// its title says so. The identity and state rules do not fire on it;
-    /// RG08 still does.
     pub control: bool,
-    /// The harness event of each op, where it has one.
     events: Vec<Option<Event<'p>>>,
-    /// The trace transactions' signers, in order. Only RG01's grant-timing
-    /// question needs them; every phase question goes to the model.
     txs: Vec<Tx>,
 }
 
@@ -152,19 +129,6 @@ impl<'p, 'a> Ctx<'p, 'a> {
         &self.trace.ops[i]
     }
 
-    /// Whether op `i` is in the exploit. The model answers, once, for the
-    /// whole crate: a step carries its own phase (with the setup-word
-    /// fallback already applied), and a non-step op inherits the phase of the
-    /// step that encloses it. `Phase::Check` (after the measured window) is
-    /// not the exploit.
-    ///
-    /// The one shim: when the model has no exploit step at all (a TypeScript
-    /// assertion-only test whose every step is module-level provider setup),
-    /// there is no step to inherit from, so the boundary is the trace's own:
-    /// everything outside a setup helper is the test. This reproduces the
-    /// boundary the rules used before the model, for exactly the tests the
-    /// model cannot place. It is public so `realism-gate mutate` draws the
-    /// same line as the rules instead of its own.
     pub fn is_exploit(&self, i: usize) -> bool {
         if self.model.steps.iter().any(|s| s.phase == Phase::Exploit) {
             return self.model.op_is_exploit(i);
@@ -181,9 +145,6 @@ impl<'p, 'a> Ctx<'p, 'a> {
     }
 }
 
-/// Whether a test is a negative or control test: it shows the attack failing,
-/// or its title says so. The identity and state rules do not fire on it; RG08
-/// still applies.
 pub fn is_control(trace: &Trace<'_>) -> bool {
     if trace.test.should_panic {
         return true;
@@ -232,7 +193,6 @@ pub fn is_control(trace: &Trace<'_>) -> bool {
     })
 }
 
-/// Runs every Rust rule on one test.
 pub fn check_test(ctx: &Ctx<'_, '_>) -> Vec<Raw> {
     let mut out = Vec::new();
     attacker_holds_privilege(ctx, &mut out);
@@ -247,9 +207,6 @@ pub fn check_test(ctx: &Ctx<'_, '_>) -> Vec<Raw> {
     out
 }
 
-/// A finding about a transaction, placed at the call that sends it: the line
-/// in the test, or in the helper the test calls, that names the instruction
-/// and the signers, rather than the inside of a generic `send` wrapper.
 fn tx_raw(rule: &'static str, severity: Severity, op: &Op<'_>, message: String) -> Raw {
     let (unit, expr) = match (op.site, op.call()) {
         (Some(site), _) => (site.unit, site.expr),
@@ -283,8 +240,6 @@ fn raw(
     }
 }
 
-/// The identities an accounts struct or object names:
-/// `.accounts({ authority: provider.wallet.publicKey })` names `wallet`.
 fn account_keys(op: &Op<'_>, accounts: &Expr) -> BTreeSet<String> {
     match &accounts.kind {
         ExprKind::Call { options, .. } => options.iter().map(|(_, v)| op.key(v)).collect(),
@@ -292,8 +247,6 @@ fn account_keys(op: &Op<'_>, accounts: &Expr) -> BTreeSet<String> {
     }
 }
 
-/// The method as the test spells it: `setAccount` for a TypeScript
-/// `svm.setAccount(..)`, which the IR names `set_account`.
 fn written_name<'c>(c: &'c Call<'_>) -> &'c str {
     let ExprKind::Call { callee, .. } = &c.expr.kind else {
         return &c.name;
@@ -307,8 +260,6 @@ fn written_name<'c>(c: &'c Call<'_>) -> &'c str {
         .unwrap_or(&c.name)
 }
 
-/// RG01: the harness gives the attacker a role, or the attacker is a role
-/// holder's keypair.
 fn attacker_holds_privilege(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     if ctx.control {
         return;
@@ -378,15 +329,6 @@ fn attacker_holds_privilege(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     }
 }
 
-/// RG02: a transaction in the exploit is signed by a role holder.
-///
-/// The exploit model answers three questions the old name reading could not:
-/// whether the step is in the exploit at all (a token-account helper is setup,
-/// whatever its line), whether the entry point requires an authority (a name
-/// alone is not a gate; a grant or the program model must say so), and whether
-/// the authority is attacker-owned (an account the attacker created or funded
-/// in the test). A payer is never an authority: paying a fee proves only that
-/// the payer could pay.
 fn privileged_signer(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     if ctx.control {
         return;
@@ -441,11 +383,6 @@ fn privileged_signer(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     }
 }
 
-/// RG03: the exploit is signed only by the keys that built the world.
-///
-/// The rule fires only on a gated instruction. A single-payer harness whose
-/// exploit calls an ordinary deposit is the ordinary local harness, not
-/// evidence of a privilege, and a payer is never a role signer.
 fn deployer_is_attacker(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     if ctx.control {
         return;
@@ -519,23 +456,15 @@ fn deployer_is_attacker(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     }
 }
 
-/// What an account value written with `set_account` is made of.
 #[derive(Debug, PartialEq, Eq)]
 enum Shape {
-    /// Copied from a recorded dump or a live cluster: real state.
     Copied,
-    /// Executable: a program.
     Program,
-    /// A token account with a balance.
     TokenBalance,
-    /// Lamports and no data.
     LamportsOnly,
-    /// Anything else: state the test made up.
     State,
 }
 
-/// Text that says an account value was copied from a recorded dump, matched
-/// without regard to case so that `loadAccount` and `load_account` agree.
 const COPY_HINTS: &[&str] = &[
     "include_bytes!",
     "fs::read",
@@ -555,8 +484,6 @@ const COPY_HINTS: &[&str] = &[
     "dump",
 ];
 
-/// Whether `e` builds a client for a cluster: `RpcClient::new(..)`,
-/// web3.js's `new Connection(..)`.
 fn is_cluster_client(e: &Expr) -> bool {
     let ExprKind::Call { callee, .. } = &e.kind else {
         return false;
@@ -568,7 +495,6 @@ fn is_cluster_client(e: &Expr) -> bool {
     })
 }
 
-/// The account value and what it was built from, one assignment deep.
 fn account_texts<'p>(env: &Env<'p>, op: &Op<'p>, account: &'p Expr) -> Vec<&'p Expr> {
     let mut out = vec![account];
     let mut names = Vec::new();
@@ -591,10 +517,6 @@ fn collect_idents(e: &Expr, out: &mut Vec<String>) {
     }
 }
 
-/// The struct literal or constructor call that builds an `Account`, if one
-/// of `parts` is one: `Account { .. }`, `Account::new(l, n, owner)`,
-/// `AccountSharedData::new(..)`, or a TypeScript object with account fields
-/// (`{ lamports, data, owner, executable }`).
 fn account_literal<'e>(parts: &[&'e Expr]) -> Option<&'e Expr> {
     fn find(e: &Expr) -> Option<&Expr> {
         if let ExprKind::Call {
@@ -713,7 +635,6 @@ fn shape(env: &Env<'_>, parts: &[&Expr]) -> Shape {
     }
 }
 
-/// Words of every function and type an expression calls or builds.
 fn callee_words(e: &Expr, out: &mut BTreeSet<String>) {
     if let ExprKind::Call { callee, .. } = &e.kind {
         let name = match &callee.kind {
@@ -740,9 +661,6 @@ fn receivers_of<'e>(e: &'e Expr, method: &str, out: &mut Vec<&'e Expr>) {
     }
 }
 
-/// Whether an account written by the test is afterwards handed to an
-/// initialise/create instruction of the program, which makes it a fixture the
-/// program itself sets up rather than a fabricated write.
 fn initialised_after_program_call(ctx: &Ctx<'_, '_>, at: usize, account: &str) -> bool {
     ctx.trace
         .ops
@@ -773,7 +691,6 @@ fn initialised_after_program_call(ctx: &Ctx<'_, '_>, at: usize, account: &str) -
         })
 }
 
-/// Whether `e`, or a local it is built from, names `account`.
 fn expr_mentions(env: &Env<'_>, op: &Op<'_>, e: &Expr, account: &str, depth: usize) -> bool {
     if depth > 4 {
         return false;
@@ -795,9 +712,6 @@ fn expr_mentions(env: &Env<'_>, op: &Op<'_>, e: &Expr, account: &str, depth: usi
     })
 }
 
-/// Whether an assertion after `at` reads `account` (directly or through a
-/// local). A written account that no assertion ever reads is not the effect
-/// the PoC claims, and flagging it is noise.
 fn asserted_after(ctx: &Ctx<'_, '_>, at: usize, account: &str) -> bool {
     ctx.trace.calls().any(|(j, op, c)| {
         j > at
@@ -808,12 +722,6 @@ fn asserted_after(ctx: &Ctx<'_, '_>, at: usize, account: &str) -> bool {
     })
 }
 
-/// Whether the account written by the test could be protocol state rather
-/// than a user or victim fixture. The owner field of a token account is the
-/// authority over it: a vault PDA is protocol state; `victim`/`alice` is not.
-/// Unknown counts as protocol: the rule must not lose a true positive because
-/// the test's derivation is opaque. The P1 false positives named a victim as
-/// the owner, and that is what this check removes.
 fn owner_is_not_a_user(env: &Env<'_>, owner: Option<&Expr>) -> bool {
     let Some(owner) = owner else {
         return true;
@@ -824,8 +732,6 @@ fn owner_is_not_a_user(env: &Env<'_>, owner: Option<&Expr>) -> bool {
     ) || env.is_program_under_test(owner)
 }
 
-/// RG04 and RG06: `set_account` or `add_account` writes an account of the
-/// protocol. Writing its balance is RG06, writing anything else is RG04.
 fn account_writes(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     if ctx.control {
         return;
@@ -940,7 +846,6 @@ fn account_writes(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     }
 }
 
-/// RG05: a test double's code loaded at a real program's address.
 fn code_replacement(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     let env = ctx.env;
     for (i, ev) in ctx.events.iter().enumerate() {
@@ -1003,7 +908,6 @@ fn string_literals(e: &Expr, out: &mut Vec<String>) {
     }
 }
 
-/// RG08: no assertion in the exploit.
 fn no_assertion(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     let test = ctx.trace.test;
     if test.should_panic {
@@ -1064,10 +968,6 @@ fn no_assertion(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
 
 const COMPARE_OPS: &[&str] = &["==", "!=", "<", "<=", ">", ">="];
 
-/// A value a comparison can be evaluated on. Only literals and simple
-/// arithmetic over them: a named constant may be equal to a different named
-/// constant, and claiming a tautology without evaluating both is the bug this
-/// type exists to avoid.
 #[derive(Debug, Clone, PartialEq)]
 enum ConstVal {
     Num(f64),
@@ -1131,7 +1031,6 @@ fn const_value(env: &Env<'_>, e: &Expr, depth: usize) -> Option<ConstVal> {
     }
 }
 
-/// The trace op that binds `name` to the very expression `value`.
 fn binding_op(ctx: &Ctx<'_, '_>, name: &str, value: &Expr) -> Option<usize> {
     ctx.trace.ops.iter().position(|op| {
         matches!(
@@ -1141,7 +1040,6 @@ fn binding_op(ctx: &Ctx<'_, '_>, name: &str, value: &Expr) -> Option<usize> {
     })
 }
 
-/// Every call expression inside `e`.
 fn calls_in(e: &Expr, out: &mut BTreeSet<*const Expr>) {
     if matches!(e.kind, ExprKind::Call { .. }) {
         out.insert(e as *const Expr);
@@ -1151,12 +1049,6 @@ fn calls_in(e: &Expr, out: &mut BTreeSet<*const Expr>) {
     }
 }
 
-/// Whether any op strictly between `from` and `to` can change program state.
-/// Conservative by design: every call counts, except the calls that are part
-/// of the binding or of the assertion themselves, and an assignment counts
-/// unless its value is a compile-time constant. The window is what makes
-/// snapshotting safe. When in doubt, do not substitute: a missed tautology is
-/// cheaper than a false "cannot fail".
 fn state_changes_between(
     ctx: &Ctx<'_, '_>,
     from: usize,
@@ -1169,18 +1061,6 @@ fn state_changes_between(
     })
 }
 
-/// The text of `e`, or of the one value a local is assigned. `stolen` and
-/// `100 * LAMPORTS_PER_SOL` are the same expression when `stolen` has exactly
-/// one assignment, even though a library constant inside it is not a literal.
-///
-/// Substituting a local for its initializer is only sound when re-evaluating
-/// the initializer at the assertion yields the value the local holds. That is
-/// false for a state read taken before a transaction: `let before =
-/// svm.get_account(&market).unwrap(); send(..); assert_eq!(svm.get_account(
-/// &market).unwrap(), before)` compares two reads of a value that the
-/// transaction may have changed. Substitution is allowed only when the
-/// initializer is a constant, or when no state-changing op lies between the
-/// binding and the assertion.
 fn resolved_text(
     ctx: &Ctx<'_, '_>,
     e: &Expr,
@@ -1206,8 +1086,6 @@ fn resolved_text(
     Some(compact(&e.text))
 }
 
-/// Whether `a <op> b` is statically true. `None` when a side is not
-/// evaluable, or the operator does not apply to the values.
 fn const_compare(op: &str, a: &ConstVal, b: &ConstVal) -> Option<bool> {
     match (op, a, b) {
         ("==", a, b) => Some(a == b),
@@ -1220,9 +1098,6 @@ fn const_compare(op: &str, a: &ConstVal, b: &ConstVal) -> Option<bool> {
     }
 }
 
-/// An assertion that **always passes** because both sides are statically known.
-/// The operator matters: `assert_eq!(1, 1)` is a tautology, `assert_eq!(1, 0)`
-/// always fails and is a different defect, and `assert_ne!(1, 0)` always passes.
 fn tautology_of_pair(
     ctx: &Ctx<'_, '_>,
     a: &Expr,
@@ -1279,7 +1154,6 @@ fn tautology_of_condition(
     }
 }
 
-/// RG09: an assertion that cannot fail.
 fn tautological_assertion(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     for (i, op, c) in ctx.trace.calls() {
         if !ctx.is_exploit(i) || c.class != CallClass::Assert {
@@ -1314,7 +1188,6 @@ fn tautological_assertion(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     }
 }
 
-/// Words in a function or field name that make its value a measurement.
 const MEASURE_WORDS: &[&str] = &[
     "balance",
     "balances",
@@ -1336,16 +1209,12 @@ fn is_measure_name(name: &str) -> bool {
         .any(|w| MEASURE_WORDS.contains(&w.as_str()))
 }
 
-/// Whose balance a measurement reads, and of what.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Subject {
     who: String,
     lamports: bool,
 }
 
-/// The account a measurement is about: the last identity-shaped argument of
-/// the first call inside it that has one. The last, because a helper takes
-/// the harness first: `token_balance(&svm, &attacker_tokens)`.
 fn subject_of(op: &Op<'_>, env: &Env<'_>, e: &Expr, lamports: bool) -> Subject {
     fn first_account(op: &Op<'_>, env: &Env<'_>, e: &Expr, depth: usize) -> Option<String> {
         if let ExprKind::Call { args, .. } = &e.kind
@@ -1370,9 +1239,6 @@ fn subject_of(op: &Op<'_>, env: &Env<'_>, e: &Expr, lamports: bool) -> Subject {
     Subject { who, lamports }
 }
 
-/// How a measurement is told apart from others: its text, with string
-/// arguments left out, so `balances(payer, "before")` and
-/// `balances(payer, "after")` are the same read taken twice.
 fn read_key(e: &Expr) -> String {
     let ExprKind::Call { callee, args, .. } = &e.kind else {
         return compact(&e.text);
@@ -1389,8 +1255,6 @@ fn read_key(e: &Expr) -> String {
     format!("{}({})", compact(&callee.text), kept.join(","))
 }
 
-/// The read a call makes, when its name says it measures something:
-/// `svm.get_balance(&pk)`, `token_balance(&svm, &ata)`.
 fn measure_call(op: &Op<'_>, env: &Env<'_>, e: &Expr) -> Option<(String, Subject)> {
     let ExprKind::Call { callee, .. } = &e.kind else {
         return None;
@@ -1407,10 +1271,6 @@ fn measure_call(op: &Op<'_>, env: &Env<'_>, e: &Expr) -> Option<(String, Subject
     Some((read_key(e), subject_of(op, env, e, lamports)))
 }
 
-/// Measurements in an expression: calls whose name reads as one
-/// (`get_balance`, `token_balance`) and `.lamports` / `.amount` fields.
-/// Maps each read's text to its subject. With `deep` false, nested calls are
-/// not entered: each is an op of its own and records its reads there.
 fn reads_in(op: &Op<'_>, env: &Env<'_>, e: &Expr, deep: bool, out: &mut BTreeMap<String, Subject>) {
     match &e.kind {
         ExprKind::Call { .. } => {
@@ -1445,8 +1305,6 @@ fn is_zero(e: &Expr) -> bool {
     literal_value(e) == Some(0.0)
 }
 
-/// The value of a number literal such as `0`, `1_000_000`, `5u64`, `1e9` or
-/// `10n`.
 fn literal_value(e: &Expr) -> Option<f64> {
     if !matches!(e.kind, ExprKind::Lit(Lit::Number)) {
         return None;
@@ -1470,8 +1328,6 @@ fn literal_value(e: &Expr) -> Option<f64> {
     Some(mantissa * 10f64.powi(exponent))
 }
 
-/// For a directional `assert!(a > b)`, the claimed lower bound when it is a
-/// literal. `None` when the assertion is not directional.
 fn directional(c: &Call<'_>) -> Option<Option<f64>> {
     let base = c.name.strip_prefix("debug_").unwrap_or(&c.name);
     if base != "assert" {
@@ -1487,21 +1343,14 @@ fn directional(c: &Call<'_>) -> Option<Option<f64>> {
     }
 }
 
-/// A balance the harness sets before the attack: an airdrop, or an account
-/// written with lamports or a token balance.
 struct Funding {
     op: usize,
     who: String,
     lamports: bool,
-    /// The amount, when it is a literal.
     amount: Option<f64>,
 }
 
 impl Funding {
-    /// Whether a claim with this lower bound measures a gain over the funded
-    /// amount, as in Solidity: funding to zero always does, "more than 0"
-    /// over a funded balance never does, and otherwise the bound has to reach
-    /// the funded amount when both are literals.
     fn is_baseline_for(&self, bound: Option<f64>) -> bool {
         match (self.amount, bound) {
             (Some(0.0), _) => true,
@@ -1512,8 +1361,6 @@ impl Funding {
     }
 }
 
-/// RG10: a directional assertion whose every measurement is read once, after
-/// the attack.
 fn no_baseline(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     let env = ctx.env;
     let ops = &ctx.trace.ops;
@@ -1722,7 +1569,6 @@ fn no_baseline(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     }
 }
 
-/// Text in a cluster URL or name that says it is the local validator.
 const LOCAL_CLUSTERS: &[&str] = &[
     "localhost",
     "127.0.0.1",
@@ -1731,7 +1577,6 @@ const LOCAL_CLUSTERS: &[&str] = &[
     "rpc_endpoint",
 ];
 
-/// RG11: the test reads the chain as it is today.
 fn live_rpc(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     for (i, ev) in ctx.events.iter().enumerate() {
         if !matches!(ev, Some(Event::LiveRpc)) {
@@ -1765,10 +1610,6 @@ fn live_rpc(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     }
 }
 
-/// Calls that are never a program function: assertions, logging, standard
-/// conversions and collection methods, constructors of standard types. A
-/// call outside this list that the trace could not resolve to the test's own
-/// code is a program call.
 const NOT_PROGRAM_CALLS: &[&str] = &[
     "unwrap",
     "unwrap_or",
@@ -1862,8 +1703,6 @@ const NOT_PROGRAM_CALLS: &[&str] = &[
     "writeln",
 ];
 
-/// Whether a call is a direct call into program code: unresolved, not a
-/// harness method, not an assertion or log, and not a standard method.
 fn is_program_call(c: &Call<'_>) -> bool {
     if c.class != CallClass::Other || c.name.is_empty() {
         return false;
@@ -1882,15 +1721,10 @@ fn is_program_call(c: &Call<'_>) -> bool {
     !NOT_PROGRAM_CALLS.contains(&c.name.as_str())
 }
 
-/// Whether a test touches a Solana harness at all. A Rust test that never
-/// builds a harness or a transaction is not a PoC, and is not checked. A Rust
-/// test that calls program functions directly is a PoC: the direct call is
-/// modelled as its exploit transaction.
 pub fn uses_harness(ctx: &Ctx<'_, '_>) -> bool {
     drives_harness(ctx.trace)
 }
 
-/// Whether a trace drives a Solana harness, or calls program code directly.
 pub fn drives_harness(trace: &Trace<'_>) -> bool {
     trace.ops.iter().any(|op| {
         op.call()

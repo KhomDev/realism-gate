@@ -1,8 +1,3 @@
-//! Command-line interface.
-//!
-//! Exit codes: 0 when no active finding reaches `--fail-on`, 1 when one does,
-//! 2 on a usage, input or declaration error.
-
 use crate::bind;
 use crate::changed;
 use crate::cite;
@@ -45,133 +40,130 @@ pub struct Cli {
 #[allow(clippy::large_enum_variant)]
 #[derive(Subcommand, Debug)]
 pub enum Command {
-    /// Check test files or directories (default: ./test, else ./tests, else .).
+    #[command(about = "Check test files or directories (default: ./test, else ./tests, else .)")]
     Check(CheckArgs),
-    /// List the rules.
+    #[command(about = "List the rules")]
     Rules {
         #[arg(long, value_enum, default_value_t = ListFormat::Text)]
         format: ListFormat,
     },
-    /// Explain one rule: why it exists, how to fix it, how it can be wrong.
+    #[command(about = "Explain one rule: why it exists, how to fix it, how it can be wrong")]
     Explain {
-        /// A rule id (RG04) or slug (storage-write).
+        #[arg(help = "A rule id (RG04) or slug (storage-write)")]
         rule: String,
-        /// Print the Markdown page published under docs/rules/.
+        #[arg(help = "Print the Markdown page published under docs/rules/")]
         #[arg(long)]
         markdown: bool,
     },
-    /// Write a commented realism.yaml template to the current directory.
+    #[command(about = "Write a commented realism.yaml template to the current directory")]
     Init {
-        /// Overwrite an existing realism.yaml.
+        #[arg(help = "Overwrite an existing realism.yaml")]
         #[arg(long)]
         force: bool,
     },
-    /// Run a PoC before and after a patch. The PoC must pass, then fail.
-    ///
-    /// Opt-in. `check` never executes a test and never calls this. Forge runs
-    /// on this machine. Refuses a project with `ffi = true`, and refuses the
-    /// host unless `--sandbox` or `--allow-host` is set. See docs/verify-fix.md.
+    #[command(
+        about = "Run a PoC before and after a patch. The PoC must pass, then fail",
+        long_about = "Run a PoC before and after a patch. The PoC must pass, then fail.\n\nOpt-in. `check` never executes a test and never calls this. Forge runs on this machine. Refuses a project with `ffi = true`, and refuses the host unless `--sandbox` or `--allow-host` is set. See docs/verify-fix.md."
+    )]
     VerifyFix(VerifyArgs),
-    /// Run a PoC once in a container and report the cheatcodes that did the
-    /// attacker's work.
-    ///
-    /// Opt-in, and only in a container: it needs Docker or Podman and never
-    /// runs forge on this machine. Foundry only, without a network, so a fork
-    /// test cannot be traced. See docs/trace.md.
+    #[command(
+        about = "Run a PoC once in a container and report the cheatcodes that did the attacker's work",
+        long_about = "Run a PoC once in a container and report the cheatcodes that did the attacker's work.\n\nOpt-in, and only in a container: it needs Docker or Podman and never runs forge on this machine. Foundry only, without a network, so a fork test cannot be traced. See docs/trace.md."
+    )]
     Trace(TraceArgs),
-    /// Write a commented claims template from a finding's headings and citations.
+    #[command(about = "Write a commented claims template from a finding's headings and citations")]
     InitClaims(InitClaimsArgs),
-    /// Development-only: write a mutant of one PoC for the recall harness.
-    ///
-    /// Not part of the supported interface. It reads the tool's own model and
-    /// edits one assertion, baseline read or fork, then proves the mutant
-    /// parses and raises the target rule. See `src/mutate.rs`.
+    #[command(
+        about = "Development-only: write a mutant of one PoC for the recall harness",
+        long_about = "Development-only: write a mutant of one PoC for the recall harness.\n\nNot part of the supported interface. It reads the tool's own model and edits one assertion, baseline read or fork, then proves the mutant parses and raises the target rule. See `src/mutate.rs`."
+    )]
     #[command(hide = true)]
     Mutate(MutateArgs),
 }
 
 #[derive(clap::Args, Debug)]
 pub struct MutateArgs {
-    /// The PoC file to mutate.
+    #[arg(help = "The PoC file to mutate")]
     pub file: PathBuf,
-    /// The rule the mutant must raise (RG08, RG09, RG10 or RG11).
+    #[arg(help = "The rule the mutant must raise (RG08, RG09, RG10 or RG11)")]
     #[arg(long)]
     pub rule: String,
-    /// A directory to write the mutant files into. Default: print the JSON
-    /// manifest (with the sources inlined) to stdout.
+    #[arg(
+        help = "A directory to write the mutant files into. Default: print the JSON manifest (with the sources inlined) to stdout"
+    )]
     #[arg(long, value_name = "DIR")]
     pub out: Option<PathBuf>,
-    /// Development only: edit tests the rules do not read (setup for later
-    /// tests, or no harness) too, and label each such mutant `gated: true`
-    /// with the gate's reason. Reproduces the ungated recall table; under the
-    /// default gate those tests are reported as `scope` refusals and never
-    /// edited.
+    #[arg(
+        help = "Development only: edit tests the rules do not read (setup for later tests, or no harness) too, and label each such mutant `gated: true` with the gate's reason. Reproduces the ungated recall table; under the default gate those tests are reported as `scope` refusals and never edited"
+    )]
     #[arg(long)]
     pub no_gate: bool,
 }
 
 #[derive(clap::Args, Debug)]
 pub struct InitClaimsArgs {
-    /// The finding to read the headings and the cited names from.
+    #[arg(help = "The finding to read the headings and the cited names from")]
     pub finding: PathBuf,
-    /// Where to write it. Default: claims.yaml next to the finding.
+    #[arg(help = "Where to write it. Default: claims.yaml next to the finding")]
     #[arg(long, value_name = "FILE")]
     pub out: Option<PathBuf>,
-    /// Overwrite an existing file.
+    #[arg(help = "Overwrite an existing file")]
     #[arg(long)]
     pub force: bool,
 }
 
 #[derive(clap::Args, Debug)]
 pub struct VerifyArgs {
-    /// The Foundry test file (`test/Poc.t.sol`).
+    #[arg(help = "The Foundry test file (`test/Poc.t.sol`)")]
     #[arg(long)]
     pub poc: PathBuf,
-    /// A unified diff applied to a copy of the project before forge runs.
+    #[arg(help = "A unified diff applied to a copy of the project before forge runs")]
     #[arg(long, conflicts_with = "patched", value_name = "FILE")]
     pub patch: Option<PathBuf>,
-    /// A directory that already holds the patched sources (`poc-patched/`).
+    #[arg(help = "A directory that already holds the patched sources (`poc-patched/`)")]
     #[arg(long, conflicts_with = "patch", value_name = "DIR")]
     pub patched: Option<PathBuf>,
-    /// Passed to `forge test --match-test`.
+    #[arg(help = "Passed to `forge test --match-test`")]
     #[arg(long, value_name = "REGEX")]
     pub match_test: Option<String>,
-    /// The forge binary. Default: `forge` on PATH.
+    #[arg(help = "The forge binary. Default: `forge` on PATH")]
     #[arg(long, default_value = "forge")]
     pub forge: PathBuf,
-    /// The project to copy when `--patch` is used. Default: the current directory.
+    #[arg(help = "The project to copy when `--patch` is used. Default: the current directory")]
     #[arg(long, value_name = "DIR")]
     pub root: Option<PathBuf>,
-    /// Attest that this process is confined: a container, no ffi, network
-    /// limited to a pinned RPC. Required on a host unless `--allow-host`.
+    #[arg(
+        help = "Attest that this process is confined: a container, no ffi, network limited to a pinned RPC. Required on a host unless `--allow-host`"
+    )]
     #[arg(long, conflicts_with = "allow_host")]
     pub sandbox: bool,
-    /// Run forge on this host anyway. Still refused when foundry.toml enables ffi.
+    #[arg(help = "Run forge on this host anyway. Still refused when foundry.toml enables ffi")]
     #[arg(long, conflicts_with = "sandbox")]
     pub allow_host: bool,
 }
 
 #[derive(clap::Args, Debug)]
 pub struct TraceArgs {
-    /// The Foundry test file (`test/Poc.t.sol`).
+    #[arg(help = "The Foundry test file (`test/Poc.t.sol`)")]
     #[arg(long, required_unless_present = "print_dockerfile")]
     pub poc: Option<PathBuf>,
-    /// Passed to `forge test --match-test`.
+    #[arg(help = "Passed to `forge test --match-test`")]
     #[arg(long, value_name = "REGEX")]
     pub match_test: Option<String>,
-    /// The project. Default: the current directory.
+    #[arg(help = "The project. Default: the current directory")]
     #[arg(long, value_name = "DIR")]
     pub root: Option<PathBuf>,
-    /// The container image. It must hold forge 1.5.1 and the compilers the
-    /// project needs, and is never pulled.
+    #[arg(
+        help = "The container image. It must hold forge 1.5.1 and the compilers the project needs, and is never pulled"
+    )]
     #[arg(long, default_value = verify_fix::container::DEFAULT_IMAGE)]
     pub image: String,
-    /// The container engine: `docker`, or one with the same arguments.
+    #[arg(help = "The container engine: `docker`, or one with the same arguments")]
     #[arg(long, default_value = "docker")]
     pub engine: PathBuf,
     #[arg(long, value_enum, default_value_t = TraceFormat::Text)]
     pub format: TraceFormat,
-    /// Print the Dockerfile of the default image and exit.
+    #[arg(help = "Print the Dockerfile of the default image and exit")]
     #[arg(long)]
     pub print_dockerfile: bool,
 }
@@ -184,107 +176,112 @@ pub enum TraceFormat {
 
 #[derive(clap::Args, Debug)]
 pub struct CheckArgs {
-    /// The files or directories to check. Directories are searched for .sol
-    /// and .rs files; lib/, node_modules/, out/, cache/, target/ and hidden
-    /// directories are skipped.
+    #[arg(
+        help = "The files or directories to check. Directories are searched for .sol and .rs files; lib/, node_modules/, out/, cache/, target/ and hidden directories are skipped"
+    )]
     pub paths: Vec<PathBuf>,
-    /// Read each path as a fragment pasted into an issue: a `.rs` file with no
-    /// top-level test is wrapped as one `#[test]` body, a `.ts`/`.js` file as
-    /// one `it()` body. `check --fragment poc.rs` checks the fragment. A file
-    /// given explicitly with no top-level test is auto-detected.
+    #[arg(
+        help = "Read each path as a fragment pasted into an issue: a `.rs` file with no top-level test is wrapped as one `#[test]` body, a `.ts`/`.js` file as one `it()` body. `check --fragment poc.rs` checks the fragment. A file given explicitly with no top-level test is auto-detected"
+    )]
     #[arg(long)]
     pub fragment: bool,
-    /// The attacker-model declaration. Defaults to ./realism.yaml if present.
+    #[arg(help = "The attacker-model declaration. Defaults to ./realism.yaml if present")]
     #[arg(long, value_name = "FILE")]
     pub declaration: Option<PathBuf>,
-    /// Ignore ./realism.yaml even if it exists.
+    #[arg(help = "Ignore ./realism.yaml even if it exists")]
     #[arg(long, conflicts_with = "declaration")]
     pub no_declaration: bool,
     #[arg(long, value_enum, default_value_t = Format::Text)]
     pub format: Format,
-    /// Write the report to a file instead of standard output.
+    #[arg(help = "Write the report to a file instead of standard output")]
     #[arg(long, short, value_name = "FILE")]
     pub output: Option<PathBuf>,
-    /// Exit with status 1 if an active finding is at or above this level.
+    #[arg(help = "Exit with status 1 if an active finding is at or above this level")]
     #[arg(long, value_enum, default_value_t = FailOn::Error)]
     pub fail_on: FailOn,
-    /// Run only these rules (comma-separated ids or slugs).
+    #[arg(help = "Run only these rules (comma-separated ids or slugs)")]
     #[arg(long, value_delimiter = ',', value_name = "RULES")]
     pub rules: Vec<String>,
-    /// Skip these rules (comma-separated ids or slugs).
+    #[arg(help = "Skip these rules (comma-separated ids or slugs)")]
     #[arg(long, value_delimiter = ',', value_name = "RULES")]
     pub skip: Vec<String>,
-    /// Only check tests whose name matches this regular expression.
+    #[arg(help = "Only check tests whose name matches this regular expression")]
     #[arg(long, value_name = "REGEX")]
     pub match_test: Option<String>,
-    /// Only check test suites whose name matches this regular expression: a
-    /// Solidity test contract, or a Rust file and module (`exploit`,
-    /// `lib::tests`).
+    #[arg(
+        help = "Only check test suites whose name matches this regular expression: a Solidity test contract, or a Rust file and module (`exploit`, `lib::tests`)"
+    )]
     #[arg(long, value_name = "REGEX")]
     pub match_contract: Option<String>,
-    /// Also print findings silenced by an allow comment.
+    #[arg(help = "Also print findings silenced by an allow comment")]
     #[arg(long)]
     pub show_suppressed: bool,
-    /// Honor `realism-gate: allow` comments in the files under review.
-    /// Off by default: the repo under review cannot silence the gate.
-    /// For the author of a PoC, not for an agent gating that PoC.
+    #[arg(
+        help = "Honor `realism-gate: allow` comments in the files under review. Off by default: the repo under review cannot silence the gate. For the author of a PoC, not for an agent gating that PoC"
+    )]
     #[arg(long)]
     pub trust_inline_allows: bool,
-    /// Protocol checkout. With `--target-commit`, RG20 checks that contracts,
-    /// functions and import paths the PoC cites exist at that commit.
+    #[arg(
+        help = "Protocol checkout. With `--target-commit`, RG20 checks that contracts, functions and import paths the PoC cites exist at that commit"
+    )]
     #[arg(long, value_name = "DIR", requires = "target_commit")]
     pub target: Option<PathBuf>,
-    /// Git commit of `--target` to read. The working tree is not trusted.
+    #[arg(help = "Git commit of `--target` to read. The working tree is not trusted")]
     #[arg(long, value_name = "REV", requires = "target")]
     pub target_commit: Option<String>,
-    /// Print the entry-point authority model for DIR and exit. Debug output:
-    /// a deterministic JSON document. No rule runs, and no test is read.
+    #[arg(
+        help = "Print the entry-point authority model for DIR and exit. Debug output: a deterministic JSON document. No rule runs, and no test is read"
+    )]
     #[arg(long, value_name = "DIR")]
     pub dump_program: Option<PathBuf>,
-    /// The protocol checkout the exploit model reads entry-point authorities
-    /// from (the RG-A1 program model). Without it, RG02 and RG03 read the
-    /// test's own grant data and never guess.
+    #[arg(
+        help = "The protocol checkout the exploit model reads entry-point authorities from (the RG-A1 program model). Without it, RG02 and RG03 read the test's own grant data and never guess"
+    )]
     #[arg(long, value_name = "DIR")]
     pub model_target: Option<PathBuf>,
-    /// Write the exploit model of every checked Solana test to FILE as
-    /// deterministic JSON (actors, steps, mutations, assertions, phases) and
-    /// exit. Debug output: no rule runs.
+    #[arg(
+        help = "Write the exploit model of every checked Solana test to FILE as deterministic JSON (actors, steps, mutations, assertions, phases) and exit. Debug output: no rule runs"
+    )]
     #[arg(long, value_name = "FILE")]
     pub dump_model: Option<PathBuf>,
-    /// The configuration file. Defaults to ./realism-gate.toml if present.
+    #[arg(help = "The configuration file. Defaults to ./realism-gate.toml if present")]
     #[arg(long, value_name = "FILE")]
     pub config: Option<PathBuf>,
-    /// Ignore ./realism-gate.toml even if it exists.
+    #[arg(help = "Ignore ./realism-gate.toml even if it exists")]
     #[arg(long, conflicts_with = "config")]
     pub no_config: bool,
-    /// Set a rule's severity: RULE=error|warn|note|off. Overrides the config.
+    #[arg(help = "Set a rule's severity: RULE=error|warn|note|off. Overrides the config")]
     #[arg(long, value_delimiter = ',', value_name = "RULE=LEVEL")]
     pub severity: Vec<String>,
-    /// Do not check tests in, or report findings in, paths matching this glob.
-    /// Adds to the config's `exclude`.
+    #[arg(
+        help = "Do not check tests in, or report findings in, paths matching this glob. Adds to the config's `exclude`"
+    )]
     #[arg(long, value_name = "GLOB")]
     pub exclude: Vec<String>,
-    /// Only report findings in files changed since this git revision
-    /// (committed, staged, unstaged or untracked). Everything is still read.
+    #[arg(
+        help = "Only report findings in files changed since this git revision (committed, staged, unstaged or untracked). Everything is still read"
+    )]
     #[arg(long, value_name = "REF")]
     pub changed_since: Option<String>,
-    /// The finding to read claims from. Prints the claim table after the
-    /// findings: CLAIM / EVIDENCE / STATUS.
+    #[arg(
+        help = "The finding to read claims from. Prints the claim table after the findings: CLAIM / EVIDENCE / STATUS"
+    )]
     #[arg(long, value_name = "FILE")]
     pub report: Option<PathBuf>,
-    /// A claims.yaml (schema realism-gate.claims/v1). Default: claims.yaml
-    /// next to --report, then a front-matter block in it, then heuristics,
-    /// which are labelled inferred.
+    #[arg(
+        help = "A claims.yaml (schema realism-gate.claims/v1). Default: claims.yaml next to --report, then a front-matter block in it, then heuristics, which are labelled inferred"
+    )]
     #[arg(long, value_name = "FILE")]
     pub claims: Option<PathBuf>,
-    /// Write the evidence card (Markdown) to this file.
+    #[arg(help = "Write the evidence card (Markdown) to this file")]
     #[arg(long, value_name = "FILE")]
     pub card: Option<PathBuf>,
-    /// Write the evidence card (JSON) to this file.
+    #[arg(help = "Write the evidence card (JSON) to this file")]
     #[arg(long, value_name = "FILE")]
     pub card_json: Option<PathBuf>,
-    /// Do not exit non-zero for a CONTRADICTED claim or an inferred binding.
-    /// The table still prints, and the JSON still says what it says.
+    #[arg(
+        help = "Do not exit non-zero for a CONTRADICTED claim or an inferred binding. The table still prints, and the JSON still says what it says"
+    )]
     #[arg(long)]
     pub no_fail_on_claims: bool,
     #[arg(long, value_enum, default_value_t = ColorChoice::Auto)]
@@ -296,7 +293,7 @@ pub enum Format {
     Text,
     Json,
     Sarif,
-    /// For a CI job summary or a pull-request comment.
+    #[value(help = "For a CI job summary or a pull-request comment")]
     Markdown,
 }
 
@@ -332,7 +329,6 @@ pub enum ColorChoice {
     Never,
 }
 
-/// Entry point shared by both binaries.
 pub fn main() -> ExitCode {
     let cli = Cli::parse();
     match run(cli) {
@@ -541,8 +537,6 @@ fn init_claims_cmd(args: InitClaimsArgs) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// The command a reader runs to reproduce a card. Paths are quoted when they
-/// contain a space, so the line stays copy-pasteable on a shell.
 fn rerun_command(args: &CheckArgs, paths: &[PathBuf]) -> String {
     fn quote(s: &str) -> String {
         if s.chars()
@@ -609,10 +603,6 @@ fn compile(re: &Option<String>, flag: &str) -> Result<Option<Regex>, String> {
         .transpose()
 }
 
-/// Loads the project. A `.rs`/`.ts`/`.js` file with no top-level test is read
-/// as a fragment (a test body pasted into an issue) when the user passed the
-/// file explicitly or `--fragment` is set: bare statements are wrapped as one
-/// `#[test]` body (Rust) or one `it()` body (TypeScript).
 fn load_project(
     files: &[PathBuf],
     cwd: &Path,
@@ -1022,10 +1012,6 @@ fn check(args: CheckArgs) -> Result<ExitCode, String> {
     })
 }
 
-/// The repo under review: the git toplevel of `cwd`, or `cwd` when it is not
-/// a checkout. Policy files inside it are the target's, and are not applied.
-/// The development-only mutation harness. It is hidden from `--help` and its
-/// output is not part of the stable interface.
 fn mutate_cmd(args: MutateArgs) -> Result<ExitCode, String> {
     let rule: &'static str = match args.rule.as_str() {
         "RG08" => "RG08",
@@ -1118,11 +1104,6 @@ fn is_inside(path: &Path, root: &Path) -> bool {
     starts_with_path(&path, &root)
 }
 
-/// Canonicalizes as much of `path` as exists: symlinks and Windows junctions
-/// are resolved and `.`/`..` segments removed. A tail that does not exist yet
-/// is appended to the deepest existing ancestor, because the read of a missing
-/// file will fail anyway and the containment answer must be about the file the
-/// read would reach.
 fn resolve_path(path: &Path) -> PathBuf {
     if let Ok(canonical) = std::fs::canonicalize(path) {
         return canonical;
@@ -1144,7 +1125,6 @@ fn resolve_path(path: &Path) -> PathBuf {
         .unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// Removes `.` and resolves `..` without touching the file system.
 fn lexical_clean(path: &Path) -> PathBuf {
     use std::path::Component;
     let mut out = PathBuf::new();
@@ -1162,16 +1142,6 @@ fn lexical_clean(path: &Path) -> PathBuf {
     out
 }
 
-/// Whether `path` is `root` or lies under it.
-///
-/// The comparison has to survive more than spelling. A path can reach the
-/// repo through a symlink or a Windows junction, through `..`, or through a
-/// different case on a case-insensitive file system (Windows, and macOS by
-/// default). `is_inside` canonicalizes both sides first. Case is ignored
-/// exactly when the file system holding `root` is probed to be
-/// case-insensitive: probing beats `cfg`, because a macOS checkout can sit on
-/// either an APFS volume (insensitive by default) or a case-sensitive one, and
-/// Linux can mount a case-insensitive filesystem.
 fn starts_with_path(path: &Path, root: &Path) -> bool {
     if !fs_is_case_insensitive(root) {
         return path.starts_with(root);
@@ -1185,13 +1155,6 @@ fn starts_with_path(path: &Path, root: &Path) -> bool {
         })
 }
 
-/// Whether the file system holding `root` compares names case-insensitively.
-///
-/// Probes by flipping one ASCII letter in the deepest component of `root` (or
-/// of an ancestor) that has one, and asking whether the flipped spelling names
-/// the same entry. A missing answer means case-sensitive; an error means the
-/// question cannot be answered, and the safe answer is "insensitive": a false
-/// "inside" refuses a policy file, while a false "outside" is the bypass.
 fn fs_is_case_insensitive(root: &Path) -> bool {
     for ancestor in root.ancestors() {
         // A component that does not exist proves nothing about the file
@@ -1215,8 +1178,6 @@ fn fs_is_case_insensitive(root: &Path) -> bool {
     true
 }
 
-/// `name` with the first ASCII letter's case flipped, or `None` when it has no
-/// ASCII letter.
 fn flip_ascii_case(name: &str) -> Option<String> {
     let mut flipped = false;
     let out: String = name
@@ -1450,7 +1411,6 @@ mod policy_path_tests {
     use super::{flip_ascii_case, fs_is_case_insensitive, is_inside};
     use std::path::{Path, PathBuf};
 
-    /// A checkout directory with a policy file in it.
     fn repo_tree() -> (tempfile::TempDir, PathBuf) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("Repo");

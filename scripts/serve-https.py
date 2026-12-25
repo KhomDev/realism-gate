@@ -1,10 +1,4 @@
 #!/usr/bin/env python3
-"""Serves a directory over HTTPS on 127.0.0.1, for the release workflow's
-cargo-binstall test (binstall refuses plain HTTP). Standard library only.
-
-Usage: serve-https.py ROOT PORT CERT.pem KEY.pem
-"""
-
 from __future__ import annotations
 
 import functools
@@ -12,10 +6,16 @@ import http.server
 import ssl
 import sys
 
+CLI_DESCRIPTION = """Serves a directory over HTTPS on 127.0.0.1, for the release workflow's
+cargo-binstall test (binstall refuses plain HTTP). Standard library only.
+
+Usage: serve-https.py ROOT PORT CERT.pem KEY.pem
+"""
+
 
 def main(argv: list[str]) -> int:
     if len(argv) != 5:
-        print(__doc__, file=sys.stderr)
+        print(CLI_DESCRIPTION, file=sys.stderr)
         return 2
     root, port, cert, key = argv[1], int(argv[2]), argv[3], argv[4]
     handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=root)

@@ -1,11 +1,3 @@
-//! Heuristic claim extraction from a report that has no claims block.
-//!
-//! This is the fallback, and it is deliberately small: backticked
-//! identifiers, the headline's impact verb, and "any user" / "unprivileged" /
-//! role words. Everything else comes back empty, and an empty field is
-//! printed as NOT CHECKABLE rather than guessed. A run bound this way is
-//! labelled `inferred` and never counts as a pass.
-
 use super::{Attacker, Claims, Impact};
 use crate::identity;
 use regex::Regex;
@@ -16,7 +8,6 @@ fn backtick() -> &'static Regex {
     RE.get_or_init(|| Regex::new(r"`([^`\n]{2,120})`").expect("backtick"))
 }
 
-/// Command names that appear in backticks in prose but are not citations.
 const NOISE: &[&str] = &[
     "realism-gate",
     "rgate",
@@ -30,9 +21,6 @@ const NOISE: &[&str] = &[
     "foundry",
 ];
 
-/// Identifiers a report writes in backticks, in the order they appear, with
-/// duplicates removed and a cap. Only shapes that parse reliably are kept:
-/// a name, a dotted member path, a `file:function`, or a source path.
 pub fn identifiers(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for caps in backtick().captures_iter(text) {
@@ -82,7 +70,6 @@ fn is_identifier(raw: &str) -> bool {
         .all(|c| c.is_ascii_alphanumeric() || "._:".contains(c))
 }
 
-/// The first heading in the report, with its `#` marks removed.
 pub fn headline(text: &str) -> Option<&str> {
     for line in text.lines() {
         let trimmed = line.trim();
@@ -96,8 +83,6 @@ pub fn headline(text: &str) -> Option<&str> {
     text.lines().map(str::trim).find(|l| !l.is_empty())
 }
 
-/// The impact verb in the headline. Only the headline is read: a verb buried
-/// in the body is as likely to be describing the fix as the bug.
 pub fn impact_of(headline: &str) -> Option<Impact> {
     let l = headline.to_ascii_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| l.contains(w));
@@ -133,7 +118,6 @@ pub fn impact_of(headline: &str) -> Option<Impact> {
     None
 }
 
-/// `any user`, `anyone`, `unprivileged`, or a role word in the headline.
 pub fn attacker_of(text: &str, headline: &str) -> Option<Attacker> {
     let l = text.to_ascii_lowercase();
     for phrase in [
@@ -157,7 +141,6 @@ pub fn attacker_of(text: &str, headline: &str) -> Option<Attacker> {
     None
 }
 
-/// The claims the heuristics can stand behind, and nothing else.
 pub fn inferred(text: &str) -> Claims {
     let headline = headline(text).unwrap_or("");
     Claims {

@@ -1,27 +1,3 @@
-//! RG-A6 frontend conformance: one shared fixture suite every frontend passes.
-//!
-//! The scenario is the same in all four languages (`tests/fixtures/
-//! conformance/shared/vault_drain.*`, synthetic): an admin initialises a vault
-//! in setup, the attacker is funded by a mutation (an airdrop, `vm.deal`, a
-//! test-only mint), the attacker alone signs or sends the withdrawal, and an
-//! assertion after it measures the attacker's balance.
-//!
-//! Each frontend is read into one [`View`] of six facts, from what that
-//! frontend's pipeline exposes:
-//!
-//! - Rust and TypeScript: the exploit model (`--dump-model`), which is built
-//!   from the frontend's lowering.
-//! - Solidity: the Foundry trace built from the frontend's contracts.
-//! - Move: the frontend's test function (signer bindings and calls in source
-//!   order).
-//!
-//! The shared assertions are the same for every frontend: actors, signer,
-//! mutation, assertion and phase. The payer is a fact only where the
-//! execution model has a fee payer apart from the signer (Solana); for
-//! Foundry and Move the view records why it is not modelled, and the test
-//! checks that reason is still true, so a frontend that starts to report a
-//! payer must update the table.
-
 use realism_gate::engine::{Options, analyze};
 use realism_gate::project::Project;
 use realism_gate::trace::{self, CallClass, Phase};
@@ -55,7 +31,6 @@ fn project(name: &str) -> Project {
     p
 }
 
-/// A fact the frontend either reports or does not model, with the reason.
 #[derive(Debug, PartialEq)]
 enum Payer {
     Is(String),
@@ -70,13 +45,10 @@ struct View {
     setup_signers: BTreeSet<String>,
     exploit_signers: BTreeSet<String>,
     payer: Payer,
-    /// (kind, target) of every state mutation the test makes.
     mutations: BTreeSet<(String, String)>,
-    /// Assertions that run after the exploit's first step.
     assertions_after_exploit: usize,
 }
 
-/// The shared conformance check: the same six facts in every language.
 fn check_shared(lang: &str, v: &View) {
     for actor in ["admin", "attacker"] {
         assert!(
@@ -367,8 +339,6 @@ fn every_shared_fixture_is_readable_through_the_engine() {
     }
 }
 
-/// Renaming every identifier the scenario uses for its actors leaves the
-/// facts unchanged up to the renaming (§9 property, per frontend).
 #[test]
 fn renaming_the_actors_keeps_the_view() {
     for name in ["vault_drain.rs", "vault_drain.ts"] {

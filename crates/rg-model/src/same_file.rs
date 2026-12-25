@@ -1,19 +1,3 @@
-//! Contracts declared in the test's own file: the contract under test, or the
-//! author's exploit helper?
-//!
-//! A PoC may put the vulnerable contract next to the test, next to an attack
-//! contract, or both. Being written in the test's file says nothing about
-//! which one a contract is, so this module reads what the code does:
-//!
-//! - what the contract itself does: whether it keeps state per caller, checks
-//!   who calls it, calls into another contract, or calls out of a callback;
-//! - what the test does with it: who deploys it, what it is handed, what it is
-//!   handed to, and whether the exploit calls it.
-//!
-//! The evidence can point both ways. Then the contract is read as a target and
-//! [`SameFile::Target`] carries the doubt, so a finding states it instead of
-//! the rule staying silent.
-
 use crate::identity::{
     compact, is_address_literal, is_attacker_name, is_mock_name, is_read_method, key,
 };
@@ -21,46 +5,28 @@ use crate::ir::{Contract, ContractKind, Expr, ExprKind, FnKind, Function, Stmt, 
 use crate::trace::{CallClass, OpKind, Sender, Trace, replay_senders};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// How a contract declared in the test's own file is read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SameFile {
-    /// The author's own exploit code: a reentrancy receiver, an attack
-    /// contract, a passive receiver.
     Helper,
-    /// The contract under test. `certain` is false when the code also has a
-    /// trait of an exploit helper, or nothing in the exploit touches it.
     Target { why: String, certain: bool },
 }
 
-/// What the test and the file say about one contract type.
 #[derive(Debug, Clone, Default)]
 pub struct Evidence {
-    /// `bal[msg.sender]`: the contract keeps state per caller.
     accounts: Option<String>,
-    /// `msg.sender == owner`, or an `only...` modifier, outside a callback.
     gate: Option<String>,
-    /// A state-changing call into a contract it was given.
     drives: Option<String>,
-    /// The same, made from `receive`, `fallback` or a flash-loan callback.
     reenters: Option<String>,
-    /// A state-changing call into something the test did not hand it.
     calls_own: Option<String>,
-    /// No function anyone can call except callbacks.
     passive: bool,
-    /// Senders the test deploys it as; `this` is the test contract.
     deployers: BTreeSet<String>,
-    /// Another contract is constructed with, or registers, this one.
     handed_to: Option<String>,
-    /// A same-file contract that is handed this one and calls into it.
     driven_by: Option<String>,
-    /// The first state-changing call the exploit makes on it.
     exploit_call: Option<String>,
-    /// The exploit also makes a state-changing call on another contract.
     other_target: Option<String>,
 }
 
 impl Evidence {
-    /// Weighs the evidence. `is_attacker` answers for a deployer's key.
     pub fn judge(&self, is_attacker: impl Fn(&str) -> bool) -> SameFile {
         let by_attacker = self.deployers.iter().any(|d| is_attacker(d));
         let target = |why: String, certain: bool| SameFile::Target { why, certain };
@@ -144,17 +110,11 @@ impl Evidence {
         )
     }
 
-    /// Whether the contract keeps state per caller and calls into nothing.
-    /// The word `helper` in a name does not outweigh that.
     pub fn is_plain_ledger(&self) -> bool {
         self.accounts.is_some() && self.drives.is_none() && self.reenters.is_none()
     }
 }
 
-/// Reads the evidence for every contract the file declares and the test uses.
-/// `type_of` gives the contract type of a trace key, deployed or declared, and
-/// `is_fixed` says whether the key holds a literal address: a contract that
-/// already exists on the fork.
 pub fn read<'p>(
     file: &'p [Contract],
     trace: &Trace<'p>,
@@ -271,8 +231,6 @@ pub fn read<'p>(
     out
 }
 
-/// Calls that move or approve a token. A vault makes them on its asset, so
-/// they do not show a contract acting on a target.
 const TOKEN_METHODS: &[&str] = &[
     "transfer",
     "transferFrom",
@@ -294,8 +252,6 @@ const TOKEN_METHODS: &[&str] = &[
     "burnFrom",
 ];
 
-/// Functions another contract calls back into: ether receipt, token hooks and
-/// flash-loan callbacks.
 fn is_callback(f: &Function) -> bool {
     let n = f.name.as_str();
     matches!(f.kind, FnKind::Receive | FnKind::Fallback)
@@ -316,7 +272,6 @@ fn is_callback(f: &Function) -> bool {
         )
 }
 
-/// `msg.sender`, `_msgSender()`, `payable(msg.sender)`.
 fn is_caller(e: &Expr) -> bool {
     let t = key(e);
     t == "msg.sender" || t == "_msgSender()"
@@ -332,21 +287,15 @@ struct Body {
     passive: bool,
 }
 
-/// Reads one contract with the bases its own file declares.
 struct Reader<'p> {
     linear: Vec<&'p Contract>,
-    /// Bases declared elsewhere whose code this reader cannot see.
     unread_base: bool,
-    /// State variables: name -> (type, holds a literal address).
     state: BTreeMap<&'p str, (&'p str, bool)>,
-    /// State variables the contract fills with `new T(...)` itself.
     own: BTreeSet<String>,
 }
 
-/// What a walk of one function is looking at.
 struct Scope<'p> {
     types: BTreeMap<&'p str, &'p str>,
-    /// Locals holding `msg.sender`.
     callers: BTreeSet<&'p str>,
     callback: bool,
     handed: bool,
@@ -410,7 +359,6 @@ impl<'p> Reader<'p> {
         self.linear.iter().find_map(|c| c.function(name))
     }
 
-    /// The getter of a public state variable: `vault.pot()`.
     fn is_getter(&self, method: &str) -> bool {
         self.state.contains_key(method) && self.function(method).is_none()
     }
@@ -527,9 +475,6 @@ impl<'p> Reader<'p> {
         }
     }
 
-    /// A state-changing call into another contract, and whether that contract
-    /// is one the test handed over, a fixed address, or the caller (rather
-    /// than one this contract created or a dependency of unknown origin).
     fn acts_on(&self, callee: &Expr, args: &[Expr], s: &Scope<'p>) -> Option<(String, bool)> {
         let ExprKind::Member(callee_base, method) = &callee.kind else {
             return None;
@@ -589,13 +534,10 @@ impl<'p> Reader<'p> {
     }
 }
 
-/// Whether the expression deploys a contract.
 fn creates(e: &Expr) -> bool {
     matches!(e.kind, ExprKind::New(_)) || e.children().into_iter().any(creates)
 }
 
-/// The name of a function of the same contract: `f()`, `this.f()`,
-/// `super.f()`.
 fn local_callee(callee: &Expr) -> Option<&str> {
     match &callee.kind {
         ExprKind::Ident(n) => Some(n),
@@ -604,7 +546,6 @@ fn local_callee(callee: &Expr) -> Option<&str> {
     }
 }
 
-/// Visits every expression of a statement, outermost first.
 fn each_expr<'p>(s: &'p Stmt, f: &mut dyn FnMut(&'p Expr)) {
     fn go<'p>(e: &'p Expr, f: &mut dyn FnMut(&'p Expr)) {
         f(e);
@@ -624,13 +565,11 @@ fn each_expr<'p>(s: &'p Stmt, f: &mut dyn FnMut(&'p Expr)) {
 mod tests {
     use super::*;
 
-    /// What the body of `C` says, when the test hands it an outside contract.
     fn body_of(source: &str, handed: bool) -> Body {
         let unit = Box::leak(Box::new(rg_frontend_sol::parse_source("T.sol", source)));
         Reader::new(&unit.contracts, "C").unwrap().read(handed)
     }
 
-    /// `C` with `members`, and a bank `t` it was given.
     fn body(members: &str) -> Body {
         body_of(&format!("contract C {{ Bank t; {members} }}"), true)
     }
@@ -803,7 +742,6 @@ mod tests {
         assert_eq!(b.reenters, some("t.pull"));
     }
 
-    /// The callback and five calls below it are read, and no further.
     #[test]
     fn a_callback_is_followed_to_a_fixed_depth() {
         let chain = |last: usize| {

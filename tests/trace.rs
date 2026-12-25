@@ -1,7 +1,3 @@
-//! `realism-gate trace`: the reader, on traces recorded with forge 1.5.1 by
-//! `tests/trace/record.sh`, and the command with a stand-in for the container
-//! engine. Nothing here runs forge or a container; the CI job `trace` does.
-
 use realism_gate::verify_fix::trace::{Artifact, Report, TestReport, Verdict, read};
 use std::path::Path;
 
@@ -217,9 +213,6 @@ fn output_that_is_not_a_trace_is_an_error() {
     assert!(read(json, &[], "test/P.t.sol").is_err());
 }
 
-/// A stand-in for `docker`: it logs its arguments, answers `--version`, and
-/// otherwise prints the JSON in `trace` and exits with `code`. It compiles
-/// nothing, so every contract in the trace is unidentified code.
 fn engine(dir: &Path, version: &str, trace: &str, code: i32) -> std::path::PathBuf {
     let json = dir.join("trace.json");
     std::fs::write(&json, trace).unwrap();
@@ -266,7 +259,6 @@ fn trace_cli(engine: &Path, args: &[&str]) -> (Option<i32>, String, String) {
     (out.status.code(), text(&out.stdout), text(&out.stderr))
 }
 
-/// A passing test that calls nothing.
 const QUIET: &str = r#"{"test/Honest.t.sol:T":{"test_results":{"t()":{"status":"Success","reason":null,
 "kind":{"Unit":{"gas":1}},"traces":[["Execution",{"arena":[{"idx":0,"parent":null,"trace":{"depth":0,
 "success":true,"caller":"0x1804c8ab1f12e6bbf3894d4083f33e07309d1f38",

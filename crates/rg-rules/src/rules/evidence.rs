@@ -1,5 +1,3 @@
-//! RG08-RG11: whether the test actually demonstrates anything.
-
 use super::privilege::is_read_method;
 use super::{Ctx, Raw, snippet};
 use crate::finding::Severity;
@@ -8,8 +6,6 @@ use crate::ir::{Expr, ExprKind, Lit, StmtKind};
 use crate::trace::{Call, CallClass, OpKind, Phase};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Methods whose result is evidence of value moving. Matched as lowercase
-/// prefixes.
 const MEASURE_PREFIXES: &[&str] = &[
     "balanceof",
     "balance",
@@ -50,7 +46,6 @@ fn is_log_call(c: &Call<'_>) -> bool {
     c.class == CallClass::Log
 }
 
-/// RG08: no assertion anywhere in the test, its helpers or its callbacks.
 pub fn no_assertion(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     let test = ctx.trace.test;
     if test.name.starts_with("testFail") {
@@ -94,7 +89,6 @@ pub fn no_assertion(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     });
 }
 
-/// RG09: an assertion that cannot fail.
 pub fn tautological_assertion(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     for op in &ctx.trace.ops {
         if !op.phase.is_exploit() {
@@ -163,8 +157,6 @@ fn tautology_of_condition(ctx: &Ctx<'_, '_>, cond: &Expr) -> Option<String> {
     }
 }
 
-/// Follow plain assignments a few steps: `uint a = balance + 1` peels to
-/// `balance + 1`.
 fn peel<'p>(ctx: &Ctx<'p, '_>, e: &'p Expr, depth: usize) -> &'p Expr {
     if depth > 4 {
         return e;
@@ -183,8 +175,6 @@ fn positive_literal(e: &Expr) -> Option<String> {
     (n > 0.0).then(|| compact(&e.text))
 }
 
-/// The left side of a greater-than is `value + positive`. `assertGt(balance + 1, before)`
-/// holds whenever `balance` did not fall, including when the attack did nothing.
 fn inflated_over_baseline(ctx: &Ctx<'_, '_>, greater: &Expr, lesser: &Expr) -> Option<String> {
     let ExprKind::Binary(left, op, right) = &peel(ctx, greater, 0).kind else {
         return None;
@@ -223,8 +213,6 @@ fn same_measure(a: &Expr, b: &Expr) -> bool {
     false
 }
 
-/// What a measurement reads: whose balance or state (`who`), and of which
-/// asset (`"ether"` for `.balance`, else the contract the read is made on).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Subject {
     pub who: String,
@@ -233,8 +221,6 @@ pub struct Subject {
 
 const ETHER: &str = "ether";
 
-/// Measurement reads inside an expression: calls to value-reading methods and
-/// `.balance` member reads. Maps the read's canonical text to its subject.
 pub fn reads_in(e: &Expr, out: &mut BTreeMap<String, Subject>) {
     match &e.kind {
         ExprKind::Call { callee, args, .. } => {
@@ -260,8 +246,6 @@ pub fn reads_in(e: &Expr, out: &mut BTreeMap<String, Subject>) {
     }
 }
 
-/// `.balance` reads in an expression, without descending into nested calls:
-/// a nested call is its own op and its arguments are read there.
 fn balance_reads_shallow(e: &Expr, out: &mut BTreeSet<String>) {
     match &e.kind {
         ExprKind::Member(_, m) if m == "balance" => {
@@ -298,11 +282,6 @@ fn is_zero(e: &Expr) -> bool {
     matches!(e.kind, ExprKind::Lit(Lit::Number)) && e.text.trim() == "0"
 }
 
-/// Whether an assertion makes a directional claim: "more than", "less than".
-/// Those are the claims a pre-existing balance can satisfy on its own.
-/// Equality to an exact value is not one (a starting balance would break it),
-/// and neither is an upper bound of zero ("drained").
-/// `require` is left out: in a test it is almost always a precondition guard.
 fn is_directional_claim(c: &Call<'_>) -> bool {
     let directional = |op: &str, a: &Expr, b: &Expr| match op {
         ">" | ">=" => true,
@@ -326,8 +305,6 @@ fn is_directional_claim(c: &Call<'_>) -> bool {
     }
 }
 
-/// The value of a number literal such as `0`, `1_000e6` or `2.1 ether`, when
-/// it is one. Approximate: it is only compared with another literal.
 fn literal_value(e: &Expr) -> Option<f64> {
     if !matches!(e.kind, ExprKind::Lit(Lit::Number)) {
         return None;
@@ -344,8 +321,6 @@ fn literal_value(e: &Expr) -> Option<f64> {
     Some(number * unit)
 }
 
-/// The lower bound a directional assertion claims the measured value exceeds,
-/// when it is a literal: `assertGt(x, 2 ether)` claims more than 2 ether.
 fn claim_bound(c: &Call<'_>) -> Option<f64> {
     match c.method.as_str() {
         "assertTrue" | "assert" => match c.args.first().map(|e| &e.kind) {
@@ -363,9 +338,6 @@ fn claim_bound(c: &Call<'_>) -> Option<f64> {
     }
 }
 
-/// For `x == address(0) ? a : b`, the branch taken once the test has assigned
-/// `x` something other than zero: `Some(false)` for `b`. This is the shape of
-/// a shared base contract's "default to the test contract" getter.
 fn defaulted_branch(ctx: &Ctx<'_, '_>, cond: &Expr) -> Option<bool> {
     let ExprKind::Binary(l, op, r) = &cond.kind else {
         return None;
@@ -386,11 +358,6 @@ fn defaulted_branch(ctx: &Ctx<'_, '_>, cond: &Expr) -> Option<bool> {
     assigned.then_some(false)
 }
 
-/// Every key an address expression can stand for: itself, what it is
-/// assigned, and what a zero-argument internal getter returns, following a
-/// few levels. `vm.deal(_attacker(), 0)` in a shared modifier, where
-/// `_attacker()` returns `attacker` and setUp assigns `attacker = ATTACKER`,
-/// reaches `ATTACKER`.
 fn aliases<'p>(ctx: &Ctx<'p, '_>, start: Vec<&'p Expr>, seed: Option<&str>) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let mut todo = start;
@@ -436,22 +403,14 @@ fn aliases<'p>(ctx: &Ctx<'p, '_>, start: Vec<&'p Expr>, seed: Option<&str>) -> B
     out
 }
 
-/// A balance the harness sets with a cheat before the exploit: `vm.deal`,
-/// `deal`, `hoax`. A gain measured from a balance the test itself fixed is a
-/// difference, even when the before-value is never read.
 struct Funding {
     op: usize,
     who: BTreeSet<String>,
     asset: String,
-    /// The amount, when it is a literal.
     amount: Option<f64>,
 }
 
 impl Funding {
-    /// Whether a claim with this lower bound measures a gain over the funded
-    /// amount. Funding to zero always does. A claim of "more than 0" over a
-    /// funded balance does not: the funding alone satisfies it. Otherwise the
-    /// bound has to reach the funded amount when both are literals.
     fn is_baseline_for(&self, bound: Option<f64>) -> bool {
         match (self.amount, bound) {
             (Some(0.0), _) => true,
@@ -462,16 +421,12 @@ impl Funding {
     }
 }
 
-/// One directional assertion and the measurements it depends on.
 struct Claim {
     op: usize,
-    /// read text -> subject
     reads: BTreeMap<String, Subject>,
     bound: Option<f64>,
 }
 
-/// RG10: a directional assertion whose every measurement is read once, after
-/// the attack.
 pub fn no_baseline(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     let ops = &ctx.trace.ops;
     // Every measurement read, in order: (op index, canonical text).
@@ -687,7 +642,6 @@ pub fn no_baseline(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     });
 }
 
-/// RG11: a fork created without a block number and never rolled to one.
 pub fn unpinned_fork(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     let ops = &ctx.trace.ops;
     for (i, op) in ops.iter().enumerate() {

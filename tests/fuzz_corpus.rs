@@ -1,15 +1,3 @@
-//! Replays the fuzz seed corpus through every fuzz target, and runs a fixed set
-//! of deterministic mutations of each seed. The property is the same as the
-//! cargo-fuzz targets': no target panics.
-//!
-//! The bodies come from `fuzz/src/lib.rs`, the same file the cargo-fuzz
-//! binaries call. cargo-fuzz (libFuzzer) does not run on Windows, and this
-//! harness does, so the corpus is exercised on every CI platform. The weekly
-//! `fuzz.yml` job is the long run; this is the short one.
-//!
-//! A failure names the target, the seed and the mutant index. The mutations
-//! come from a fixed xorshift sequence, so a failure reproduces exactly.
-
 #[path = "../fuzz/src/lib.rs"]
 #[allow(dead_code)]
 mod targets;
@@ -17,9 +5,6 @@ mod targets;
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 
-/// Mutants per seed, besides the seed itself. Small enough to keep the test
-/// fast in a debug build. `REALISM_GATE_FUZZ_MUTANTS=N` raises it for a local
-/// search, for example with `--release`; the weekly job runs the real search.
 const MUTANTS_PER_SEED: usize = 24;
 
 fn mutants_per_seed() -> usize {
@@ -29,8 +14,6 @@ fn mutants_per_seed() -> usize {
         .unwrap_or(MUTANTS_PER_SEED)
 }
 
-/// Byte strings the parsers treat as syntax. Inserting them is more likely to
-/// reach a new branch than random bytes are.
 const TOKENS: &[&[u8]] = &[
     b"{",
     b"}",
@@ -65,7 +48,6 @@ const TOKENS: &[&[u8]] = &[
     b"\xe2\x80\x8b",
 ];
 
-/// xorshift64: a fixed sequence for a fixed seed.
 struct Rng(u64);
 
 impl Rng {
@@ -87,8 +69,6 @@ impl Rng {
     }
 }
 
-/// One mutation of `seed`: truncate, delete a span, insert a token, overwrite
-/// a byte, or repeat a span.
 fn mutate(seed: &[u8], rng: &mut Rng) -> Vec<u8> {
     let mut out = seed.to_vec();
     match rng.below(5) {
@@ -122,7 +102,6 @@ fn mutate(seed: &[u8], rng: &mut Rng) -> Vec<u8> {
     out
 }
 
-/// The seeds for one target, in name order, so the run is the same everywhere.
 fn seeds(target: &str) -> Vec<(PathBuf, Vec<u8>)> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("fuzz/corpus")
@@ -142,7 +121,6 @@ fn seeds(target: &str) -> Vec<(PathBuf, Vec<u8>)> {
         .collect()
 }
 
-/// A stable 64-bit hash of a name, so each seed has its own mutation sequence.
 fn fnv(name: &str) -> u64 {
     name.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)

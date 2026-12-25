@@ -1,29 +1,8 @@
-//! The severity floor (P2R preregistration §5, Amendment 2), for every
-//! language: Solidity, Rust, TypeScript, JavaScript and Move.
-//!
-//! A rule ships above `note` in a language only when a **fresh** measured
-//! cell for that rule and language clears the floor:
-//!
-//! * `error`: Wilson 95% lower bound >= 0.80 with n >= 16;
-//! * `warn`: lower bound >= 0.50 with n >= 10;
-//! * `note` otherwise.
-//!
-//! "Fresh" is the explicit `fresh` field of a cell in
-//! `crates/rg-rules/data/measured.json`, never a match on the population text.
-//! In-sample and DEV cells, and cells without the field, never lift a rule.
-//!
-//! The shipped table is derived at build time by `crates/rg-rules/build.rs`.
-//! This file re-implements the floor from the preregistered numbers, without
-//! the crate's own floor code, and checks the build-time table against it, so
-//! a derivation that skips the floor (for example one that ships the catalog
-//! severity) fails here.
-
 use realism_gate::Severity;
 use realism_gate::rules::measured::{self, LANGUAGES};
 use realism_gate::rules::{Lang, RULES};
 use serde_json::{Value, json};
 
-/// The preregistered floor, written out independently of `floor.rs`.
 const Z: f64 = 1.959964;
 
 fn wilson_lower(k: u64, n: u64) -> f64 {
@@ -74,14 +53,12 @@ fn fresh_cell(tp: u32, fp: u32) -> Value {
            "split": "final", "population": "synthetic", "fresh": true})
 }
 
-/// The committed data with one cell replaced, derived by the crate's floor.
 fn derive_with(rule: &str, lang: &str, cell: Value) -> measured::Table {
     let mut doc = committed();
     doc["rules"][rule][lang] = cell;
     measured::derive(&doc.to_string()).expect("derives")
 }
 
-/// Every (rule, language) the table holds above `note`.
 fn lifted(table: &measured::Table) -> Vec<(String, String, Severity)> {
     table
         .iter()
@@ -122,8 +99,6 @@ fn the_build_time_table_is_what_the_floor_says_for_the_committed_data() {
     }
 }
 
-/// Until P2R-2's FINAL cells land, no committed cell is fresh, so every rule
-/// ships at `note` in every language.
 #[test]
 fn every_rule_is_note_in_every_language_until_fresh_cells_land() {
     let doc = committed();
@@ -155,8 +130,6 @@ fn every_rule_is_note_in_every_language_until_fresh_cells_land() {
     }
 }
 
-/// No rule ships above `note` in any language without a fresh cell for that
-/// rule and language that clears the level it ships at.
 #[test]
 fn no_rule_ships_above_note_without_a_fresh_cell_that_passes_the_floor() {
     let doc = committed();
@@ -185,8 +158,6 @@ fn no_rule_ships_above_note_without_a_fresh_cell_that_passes_the_floor() {
     }
 }
 
-/// A synthetic fresh cell that meets the floor lifts exactly its own rule and
-/// language, in each of the five languages.
 #[test]
 fn a_fresh_cell_meeting_the_floor_lifts_exactly_that_rule_and_language() {
     for lang in LANGUAGES {
@@ -245,9 +216,6 @@ fn the_floor_boundaries_agree_with_the_preregistered_numbers() {
     }
 }
 
-/// The cap is per language: a Rust and a TypeScript finding of one rule ship
-/// at different severities when their cells differ, and a `.js` file is
-/// keyed `javascript`, not `typescript`.
 #[test]
 fn rust_typescript_and_javascript_findings_of_one_rule_use_their_own_cells() {
     let mut doc = committed();
@@ -281,8 +249,6 @@ fn rust_typescript_and_javascript_findings_of_one_rule_use_their_own_cells() {
     );
 }
 
-/// End to end: the binary ships every finding at the floor's cap, and each
-/// finding's JSON carries its fresh record for its language.
 #[test]
 fn the_binary_ships_findings_at_the_floor_and_prints_their_record() {
     let root = env!("CARGO_MANIFEST_DIR");

@@ -1,12 +1,3 @@
-//! Generated documentation must match the code that generates it.
-//!
-//! `docs/rules/*.md` comes from the rule catalog, and the three example
-//! blocks in README.md come from running the binary on `examples/vault-drain`
-//! (Foundry), `examples/solana-vault-drain` (Rust) and
-//! `examples/anchor-vault-drain` (Anchor TypeScript). Run with
-//! `REALISM_GATE_BLESS=1 cargo test --test docs` to regenerate them after a
-//! deliberate change.
-
 use realism_gate::rules::{RULES, catalog};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -19,7 +10,6 @@ fn bless() -> bool {
     std::env::var_os("REALISM_GATE_BLESS").is_some()
 }
 
-/// Normalises line endings so a Windows checkout compares equal.
 fn norm(s: &str) -> String {
     s.replace("\r\n", "\n")
 }
@@ -56,9 +46,6 @@ fn rule_pages_are_current() {
     );
 }
 
-/// The claim-binding scorecard in docs/precision.md is the one stored in
-/// eval/claims/results.json. Keeping the block in the results file makes the
-/// check one string comparison, and `run.py --check` performs the same check.
 #[test]
 fn claims_scorecard_is_current() {
     let results = std::fs::read_to_string(root().join("eval/claims/results.json"))
@@ -81,10 +68,6 @@ fn claims_scorecard_is_current() {
     );
 }
 
-/// The Solana PoC summary in docs/precision.md is the one stored in
-/// eval/solana-poc/results.json (`docs_block`), which `measure.py` derives
-/// from the committed flags and labels. `measure.py --check` performs the same
-/// comparison.
 #[test]
 fn solana_poc_table_is_current() {
     let results = std::fs::read_to_string(root().join("eval/solana-poc/results.json"))
@@ -107,9 +90,6 @@ fn solana_poc_table_is_current() {
     );
 }
 
-/// Replaces the block between `<!-- BEGIN:{name} -->` and `<!-- END:{name} -->`
-/// in README.md with the output of `realism-gate check` run in `dir`, or
-/// checks that it already holds that output.
 fn readme_block_is_current(name: &str, dir: &str) {
     let (begin, end_mark) = (
         format!("<!-- BEGIN:{name} -->"),
@@ -155,8 +135,6 @@ fn readme_block_is_current(name: &str, dir: &str) {
     );
 }
 
-/// Replaces, or checks, the block between `<!-- BEGIN:{name} -->` and
-/// `<!-- END:{name} -->` in README.md.
 fn replace_block(name: &str, block: &str) {
     let (begin, end_mark) = (
         format!("<!-- BEGIN:{name} -->"),
@@ -192,9 +170,6 @@ fn readme_examples_are_current() {
     first_example_is_current();
 }
 
-/// The short example at the top of the README: the exploit body from
-/// `examples/stolen-owner`, and what a plain `check` prints for it. It must
-/// fail the default gate, with no `--fail-on`, because the README says so.
 fn first_example_is_current() {
     let dir = root().join("examples/stolen-owner");
     let test = norm(&std::fs::read_to_string(dir.join("test/StolenOwner.t.sol")).unwrap());
@@ -259,8 +234,6 @@ fn git(dir: &Path, args: &[&str]) -> std::process::Output {
         .expect("git runs")
 }
 
-/// Runs `f` with the fixture's target repo, serialised: two tests build and
-/// read `examples/rain-usdr/.target-repo`, and cargo runs tests in parallel.
 fn with_target<T>(f: impl FnOnce(&str, &str) -> T) -> T {
     static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
     let _guard = LOCK.lock().unwrap_or_else(|e| e.into_inner());
@@ -268,9 +241,6 @@ fn with_target<T>(f: impl FnOnce(&str, &str) -> T) -> T {
     f(&dir, &sha)
 }
 
-/// Build the acceptance fixture's target tree as a git repo at the path
-/// `make-target-repo.sh` uses, so the generated examples and the golden card
-/// run the same command a reader runs. Returns `(relative dir, commit)`.
 fn target_repo() -> (String, String) {
     let dir = root().join("examples/rain-usdr/.target-repo");
     let _ = std::fs::remove_dir_all(&dir);
@@ -291,7 +261,6 @@ fn target_repo() -> (String, String) {
     (".target-repo".to_string(), sha)
 }
 
-/// The command that regenerates the claims block, exactly as a reader runs it.
 fn claims_args(target: &str, commit: &str) -> Vec<String> {
     vec![
         "check".into(),
@@ -329,7 +298,6 @@ fn run_claims(extra: &[&str], expected: i32) -> String {
     })
 }
 
-/// The claims example in README.md is the RAIN-USDR acceptance run.
 #[test]
 fn readme_claims_example_is_current() {
     let text = run_claims(&[], 0);
@@ -339,8 +307,6 @@ fn readme_claims_example_is_current() {
     replace_block("example-claims", &block);
 }
 
-/// The golden evidence card in examples/rain-usdr is the card the acceptance
-/// run writes. docs/evidence-card.md quotes it.
 #[test]
 fn the_golden_card_is_current() {
     with_target(the_golden_card_at);
@@ -395,8 +361,6 @@ fn the_golden_card_at(target: &str, commit: &str) {
     }
 }
 
-/// `uses: KhomDev/realism-gate@v0` must download the release it belongs to,
-/// so the action's default version moves with the crate version.
 #[test]
 fn action_default_version_is_the_crate_version() {
     let action = std::fs::read_to_string(root().join("action.yml")).unwrap();
@@ -407,8 +371,6 @@ fn action_default_version_is_the_crate_version() {
     );
 }
 
-/// The MCP Registry `server.json` names the crates.io version it publishes.
-/// A release that bumps the crate without these two fields fails here.
 #[test]
 fn server_json_version_is_the_crate_version() {
     let want = env!("CARGO_PKG_VERSION");
@@ -423,10 +385,6 @@ fn server_json_version_is_the_crate_version() {
     assert_eq!(pkg["version"], want, "server.json package version");
 }
 
-/// GitHub Marketplace lists the root `action.yml` only if it has a name, a
-/// description shorter than 125 characters and a branding icon and colour.
-/// The form refuses a longer description ("Description must be less than 125
-/// characters"), and it checks this only when a release is published.
 #[test]
 fn action_metadata_meets_the_marketplace_rules() {
     let action = std::fs::read_to_string(root().join("action.yml")).unwrap();

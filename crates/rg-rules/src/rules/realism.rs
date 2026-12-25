@@ -1,10 +1,3 @@
-//! RG15-RG18: whether the numbers and the setup are something a real
-//! deployment could have produced.
-//!
-//! These rules are coarser than RG01-RG11. Each one states, in its page, the
-//! cases where the static pattern is present and the conclusion is still
-//! wrong. They do not read the chain and they do not read a protocol's docs.
-
 use super::privilege::is_access_controlled_method;
 use super::{Ctx, Raw, snippet};
 use crate::finding::Severity;
@@ -14,21 +7,13 @@ use crate::trace::{CallClass, Phase};
 use regex::Regex;
 use std::sync::LazyLock;
 
-/// Raw-unit bound for a deal or a mint that is implausible on any chain:
-/// 10^30. At 18 decimals that is a trillion tokens; as wei it is far more
-/// ether than has ever existed. `type(uint256).max` is the same class.
 const ABSURD_AMOUNT: u128 = 1_000_000_000_000_000_000_000_000_000_000; // 10^30
 
-/// On a fork pinned to a block, a deal or mint at or above 10^27 overwrites
-/// whatever that block actually held with a round fantasy number. The tool
-/// cannot read the block, so the bound is fixed and documented as such.
 const FORK_AMOUNT: u128 = 1_000_000_000_000_000_000_000_000_000; // 10^27
 
 static SCIENTIFIC: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"(?i)(\d[\d_]*)(?:\.(\d+))?e(\d+)").expect("scientific"));
 
-/// The largest magnitude written in `text`, if any number or `type(..).max`
-/// is there. `None` when the text has no numeric literal.
 fn max_magnitude(text: &str) -> Option<u128> {
     let lower = text.to_ascii_lowercase();
     if lower.contains("type(") && lower.contains(".max") {
@@ -147,8 +132,6 @@ fn is_cost_name(name: &str) -> bool {
     })
 }
 
-/// A fee the test computes (`fee = amount * bps / DENOM`), not a fee tier
-/// constant and not the word "fee" inside `SupportingFeeOnTransfer`.
 fn cost_applied_to_profit(ctx: &Ctx<'_, '_>, cost: &str) -> bool {
     ctx.trace.ops.iter().any(|op| {
         let text = match &op.kind {
@@ -221,9 +204,6 @@ fn trace_text(ctx: &Ctx<'_, '_>) -> String {
         .join("\n")
 }
 
-/// A sibling test asserts the flow loses money once a fee applies. The
-/// postmortem shape: one test asserts a profit with no fee instruction, and
-/// another asserts the taker delta is negative "under fee drag".
 pub(crate) fn file_concedes_fee_loss(l: &str) -> bool {
     // `l` is the suite's source, already ASCII-lowercased. The caller
     // computes this once per suite; doing it per test made a large suite
@@ -237,8 +217,6 @@ pub(crate) fn file_concedes_fee_loss(l: &str) -> bool {
         || (l.contains("not profit") && l.contains("fee"))
 }
 
-/// RG15: a profit assertion that ignores a fee or a gas cost the test itself
-/// computes, or that a sibling test shows wipes the profit out.
 pub fn profit_ignores_costs(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     let body = trace_text(ctx);
     let repaid = fee_repaid(&body);
@@ -320,9 +298,6 @@ fn fork_is_pinned(ctx: &Ctx<'_, '_>) -> bool {
     })
 }
 
-/// RG16: a deal or mint whose amount is implausible, either absolutely or
-/// because a pinned fork's real balance is being overwritten with a huge
-/// round number. The bound is fixed; the chain is not read.
 pub fn implausible_amount(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     let pinned = fork_is_pinned(ctx);
     for op in &ctx.trace.ops {
@@ -360,9 +335,6 @@ pub fn implausible_amount(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     }
 }
 
-/// Protocol actions that set up somebody else's behavior: a maker shipping a
-/// strategy, a dock, a push that is not the attacker's own transfer. Ordinary
-/// user calls (deposit, swap, transfer) are not in this list.
 const SETUP_ACTIONS: &[&str] = &[
     "ship",
     "dock",
@@ -400,9 +372,6 @@ fn evidenced(ctx: &Ctx<'_, '_>, name: &str) -> bool {
         .any(|e| e.eq_ignore_ascii_case(name))
 }
 
-/// RG17: the test builds a victim's or a third party's behavior, or deploys a
-/// stand-in for it, and `deployment.evidence` does not cover that contract
-/// or actor.
 pub fn unevidenced_setup(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     let env = ctx.env;
     for (i, op) in ctx.trace.ops.iter().enumerate() {
@@ -479,7 +448,6 @@ fn is_revert_assertion(method: &str) -> bool {
     )
 }
 
-/// RG18: the only assertion is that a call reverts. A revert is not an impact.
 pub fn revert_only(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     let test = ctx.trace.test;
     if test.name.starts_with("testFail") {

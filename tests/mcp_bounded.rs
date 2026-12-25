@@ -1,13 +1,8 @@
-//! `mcp::run_bounded`: the deadline, the output cap, the exit status and the
-//! null stdin, against a real child process. The child is this test binary
-//! itself, re-run on `helper_child` with a mode in `RG_MCP_CHILD`.
-
 use realism_gate::mcp::run_bounded;
 use std::io::{Read, Write};
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-/// Not a test of its own: with `RG_MCP_CHILD` unset it does nothing.
 #[test]
 fn helper_child() {
     match std::env::var("RG_MCP_CHILD").as_deref() {

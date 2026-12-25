@@ -1,20 +1,3 @@
-//! The execution trace of one Solana test: every call it makes, in order,
-//! with the helpers it calls inlined at the call site.
-//!
-//! A Rust test has no `setUp()`. The world is built by the test itself or by
-//! helpers it calls (`setup()`, `TestEnv::new()`), so the trace is one flat
-//! sequence, and the rules decide later where the exploit begins. A
-//! TypeScript test is preceded by what mocha runs first (its `describe`
-//! bodies, `before` hooks and the tests above it), which the trace walks
-//! before the test. Each op records whether it runs inside a helper or hook
-//! that builds the world.
-//!
-//! When a helper is inlined, its parameters are bound to the caller's
-//! arguments: inside `fn send(svm: &mut LiteSVM, ix: Instruction, signer:
-//! &Keypair)`, `signer` stands for whatever the call site passed, so a
-//! transaction signed by `signer` is seen as signed by `admin` when the test
-//! calls `send(&mut svm, ix, &admin)`.
-
 use super::harness;
 use super::ir::{Dialect, Function};
 use crate::identity::{compact, words};
@@ -25,16 +8,9 @@ use std::rc::Rc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallClass {
-    /// Anything that fails the test when its condition does not hold:
-    /// `assert!`, `assert_eq!`, `.unwrap_err()`, a validating Mollusk run, an
-    /// `assert_*` helper method (`svm.assert_token_balance(..)`), or a
-    /// TypeScript assertion (lowered to the same macros).
     Assert,
-    /// `println!`, `dbg!`, `msg!`, `log::info!`.
     Log,
-    /// A function of the test's own code. Resolved ones are inlined.
     Internal,
-    /// Everything else: harness calls, library calls, constructors.
     Other,
 }
 
@@ -43,41 +19,29 @@ pub struct Call<'p> {
     pub expr: &'p Expr,
     pub class: CallClass,
     pub receiver: Option<&'p Expr>,
-    /// The method name, the last segment of the called path, or the macro
-    /// name without `!`.
     pub name: String,
-    /// The called path for a path call (`Transaction::new_signed_with_payer`);
-    /// empty for a method call.
     pub path: String,
     pub args: &'p [Expr],
-    /// The fields of a struct literal.
     pub fields: &'p [(String, Expr)],
 }
 
 #[derive(Debug, Clone)]
 pub enum OpKind<'p> {
     Call(Call<'p>),
-    /// `let target = value`, `target = value`, or a helper's parameter bound
-    /// to its argument.
     Assign {
         target: String,
         value: Option<&'p Expr>,
     },
 }
 
-/// What an inlined helper's parameter stands for: the argument the caller
-/// passed, read in the caller's own scope.
 #[derive(Debug)]
 pub struct Binding<'p> {
     pub arg: &'p Expr,
     pub scope: Rc<Scope<'p>>,
 }
 
-/// Parameter name -> its binding, for the helper being walked.
 pub type Scope<'p> = BTreeMap<String, Binding<'p>>;
 
-/// Follows a parameter reference to the caller's argument, as many levels up
-/// as it was passed through: `signer` -> `&ctx.admin`.
 fn resolve<'p>(scope: &Rc<Scope<'p>>, e: &'p Expr) -> (&'p Expr, Rc<Scope<'p>>) {
     if is_identity_shaped(e)
         && let Some(b) = scope.get(&key(e))
@@ -87,8 +51,6 @@ fn resolve<'p>(scope: &Rc<Scope<'p>>, e: &'p Expr) -> (&'p Expr, Rc<Scope<'p>>) 
     (e, Rc::clone(scope))
 }
 
-/// The elements of a list argument, each with the scope it is read in:
-/// `&[&payer, &attacker]`, `vec![..]`, or a parameter bound to one of those.
 fn items<'p>(scope: &Rc<Scope<'p>>, e: &'p Expr, out: &mut Vec<(&'p Expr, Rc<Scope<'p>>)>) {
     let (e, scope) = resolve(scope, e);
     match &e.kind {
@@ -101,7 +63,6 @@ fn items<'p>(scope: &Rc<Scope<'p>>, e: &'p Expr, out: &mut Vec<(&'p Expr, Rc<Sco
     }
 }
 
-/// Where a helper was called from: the call expression and its file.
 #[derive(Debug, Clone, Copy)]
 pub struct Site<'p> {
     pub unit: usize,
@@ -111,22 +72,10 @@ pub struct Site<'p> {
 #[derive(Debug, Clone)]
 pub struct Op<'p> {
     pub kind: OpKind<'p>,
-    /// Index of the file the op is written in.
     pub unit: usize,
     pub pos: Pos,
-    /// Whether the op runs inside a helper whose name says it builds the
-    /// world: `setup`, `init_pool`, `TestEnv::new`.
     pub in_setup_helper: bool,
-    /// The call that entered the function this op is written in, when that
-    /// is a helper. A transaction is usually built inside a generic `send`
-    /// wrapper, so the call site is where the reader sees what it does.
     pub site: Option<Site<'p>>,
-    /// The assignment is the binding of a declaration (`let x = ..`; in Rust
-    /// and TypeScript) rather than a later assignment to an existing name.
-    /// Only a declaration's initializer can make a local a compile-time
-    /// constant: `let failed; try { .. } catch { failed = true }` assigns a
-    /// constant to a name that is not constant, because whether the assignment
-    /// ran is a runtime fact the flattened IR does not keep.
     pub decl: bool,
     scope: Rc<Scope<'p>>,
 }
@@ -139,15 +88,11 @@ impl<'p> Op<'p> {
         }
     }
 
-    /// The identity an expression stands for at this op, with the enclosing
-    /// helpers' parameters replaced by what their callers passed.
     pub fn key(&self, e: &'p Expr) -> String {
         let (e, _) = resolve(&self.scope, e);
         key(e)
     }
 
-    /// The identity a bare name stands for at this op: the caller's argument
-    /// for a helper's parameter, else the name itself.
     pub fn name_key(&self, name: &str) -> String {
         match self.scope.get(name) {
             Some(b) => key(resolve(&b.scope, b.arg).0),
@@ -155,13 +100,10 @@ impl<'p> Op<'p> {
         }
     }
 
-    /// The expression `e` stands for at this op: a helper's parameter is the
-    /// argument its caller passed.
     pub fn resolved(&self, e: &'p Expr) -> &'p Expr {
         resolve(&self.scope, e).0
     }
 
-    /// The identities in a list argument, such as a transaction's signers.
     pub fn keys(&self, list: &'p Expr) -> Vec<String> {
         let mut out = Vec::new();
         items(&self.scope, list, &mut out);
@@ -170,8 +112,6 @@ impl<'p> Op<'p> {
             .collect()
     }
 
-    /// The expressions in a list argument, such as a transaction's
-    /// instructions, with parameters replaced by the caller's arguments.
     pub fn exprs(&self, list: &'p Expr) -> Vec<&'p Expr> {
         let mut out = Vec::new();
         items(&self.scope, list, &mut out);
@@ -179,8 +119,6 @@ impl<'p> Op<'p> {
     }
 }
 
-/// Methods that return the identity of their receiver: `kp.pubkey()`,
-/// `kp.insecure_clone()`, `acc.key()`.
 const IDENTITY_METHODS: &[&str] = &[
     "pubkey",
     "key",
@@ -192,9 +130,6 @@ const IDENTITY_METHODS: &[&str] = &[
     "deref",
 ];
 
-/// The canonical identity of a keypair- or address-valued expression.
-/// References, clones and `.pubkey()` are peeled, `Some(x)` is `x`, and a
-/// field is named by its last segment: `&ctx.payer.pubkey()` is `payer`.
 pub fn key(e: &Expr) -> String {
     match &e.kind {
         ExprKind::Ident(path) => path.clone(),
@@ -209,8 +144,6 @@ pub fn key(e: &Expr) -> String {
     }
 }
 
-/// Whether an expression is a plain reference to an identity, as opposed to
-/// a computation: `admin`, `&ctx.payer`, `attacker.pubkey()`.
 pub fn is_identity_shaped(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Ident(_) | ExprKind::Member(..) => true,
@@ -226,7 +159,6 @@ pub fn is_identity_shaped(e: &Expr) -> bool {
     }
 }
 
-/// Words that say a helper builds the world rather than attacks it.
 const SETUP_WORDS: &[&str] = &[
     "setup",
     "init",
@@ -243,17 +175,12 @@ const SETUP_WORDS: &[&str] = &[
     "genesis",
 ];
 
-/// Whether a function name says it builds the world: `setup`, `set_up_pool`,
-/// `init_market`, `TestEnv::new`.
 pub fn is_setup_name(name: &str) -> bool {
     let ws = words(name);
     ws.iter().any(|w| SETUP_WORDS.contains(&w.as_str()))
         || ws.windows(2).any(|p| p[0] == "set" && p[1] == "up")
 }
 
-/// An assertion helper method: `svm.assert_token_balance(&ata, 100)`.
-/// `assert_success()` only checks that a transaction did not fail, like
-/// `.unwrap()`, and is not one.
 fn is_assert_method(name: &str) -> bool {
     name.starts_with("assert_") && name != "assert_success"
 }
@@ -269,12 +196,10 @@ const LOG_MACROS: &[&str] = &[
     "error",
 ];
 
-/// The full ordered trace of one test.
 #[derive(Debug)]
 pub struct Trace<'p> {
     pub ops: Vec<Op<'p>>,
     pub test: &'p Function,
-    /// The file the test is written in.
     pub unit: usize,
     pub dialect: Dialect,
 }
@@ -290,11 +215,6 @@ impl<'p> Trace<'p> {
 
 const MAX_INLINE_DEPTH: usize = 8;
 
-/// The functions a test can call: those in its own file first, then those in
-/// shared test code in the same language (any file under a `tests` or `test`
-/// directory, such as `tests/common/mod.rs` or `tests/utils.ts`). Program
-/// source is never inlined: it is the code under review, and a test reaches it
-/// through transactions.
 pub struct Scopes<'p> {
     project: &'p Project,
     shared: Vec<usize>,
@@ -319,8 +239,6 @@ impl<'p> Scopes<'p> {
         Scopes { project, shared }
     }
 
-    /// The first function matching `pred`, searching `from` and then the
-    /// shared test files.
     fn find(&self, from: usize, pred: impl Fn(&Function) -> bool) -> Option<(usize, &'p Function)> {
         let dialect = self.dialect(from);
         std::iter::once(from)
@@ -351,7 +269,6 @@ struct Frame<'p> {
     function: &'p Function,
     scope: Rc<Scope<'p>>,
     setup: bool,
-    /// The call that entered this function; `None` for the test itself.
     site: Option<Site<'p>>,
 }
 
@@ -455,7 +372,6 @@ impl<'p> Builder<'p, '_> {
         }
     }
 
-    /// Post-order: an expression's sub-expressions run before it does.
     fn visit(&mut self, e: &'p Expr) {
         match &e.kind {
             ExprKind::Call {
@@ -504,10 +420,6 @@ impl<'p> Builder<'p, '_> {
         }
     }
 
-    /// Walks a helper's body with its parameters bound to the call's
-    /// arguments. A method's receiver is `self`, which is not bound: fields
-    /// are named by their last segment (`self.admin` is `admin`) wherever
-    /// they are read.
     fn inline(&mut self, unit: usize, f: &'p Function, args: &'p [Expr], call: &'p Expr) {
         let fr = self.frame();
         let site = Site {
@@ -589,10 +501,6 @@ impl<'p> Builder<'p, '_> {
         call
     }
 
-    /// The test-code function a call goes to, if any. A function that cannot
-    /// take the call's number of arguments is not the one called:
-    /// `liquidity.borrow(amount)` is not a fixture's
-    /// `borrow(&self, banks, payer, amount)`.
     fn resolve(&self, callee: &Expr, nargs: usize) -> Option<(usize, &'p Function)> {
         let from = self.frame().unit;
         let current_owner = self.frame().function.owner.clone();

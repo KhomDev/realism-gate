@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""Reduces a realism-gate JSON report to the counts published in
-docs/benchmark.md. Standard library only. Output is deterministic.
-
-Usage: summarize_corpus.py REPORT.json COMMIT
-"""
-
 from __future__ import annotations
 
 import json
 import sys
 from collections import defaultdict
 
+CLI_DESCRIPTION = """Reduces a realism-gate JSON report to the counts published in
+docs/benchmark.md. Standard library only. Output is deterministic.
+
+Usage: summarize_corpus.py REPORT.json COMMIT
+"""
+
 
 def main(argv: list[str]) -> int:
     if len(argv) != 3:
-        print(__doc__, file=sys.stderr)
+        print(CLI_DESCRIPTION, file=sys.stderr)
         return 2
     with open(argv[1], encoding="utf-8") as fh:
         report = json.load(fh)

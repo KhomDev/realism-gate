@@ -1,14 +1,3 @@
-//! Native Solana: instruction handlers and their `AccountInfo` checks.
-//!
-//! A handler is a function that takes `AccountInfo`s; each handler is an entry
-//! point in its own right, so a dispatcher and the per-instruction functions
-//! it calls are reported separately rather than merged into one answer. A
-//! function that takes accounts, is called by another handler and does not
-//! return a result is an accessor (`get_account(accounts, 0)`), not an
-//! instruction, and is left out. The checks are read from the handler's own
-//! body: `is_signer` demands, owner comparisons and key comparisons. The rules
-//! are documented on [`crate`].
-
 use crate::synutil::{SourceIndex, short};
 use crate::{
     AccountConstraint, Authority, ConstraintKind, EntryPoint, EntryPointKind, Language, Program,
@@ -76,18 +65,11 @@ struct Handler {
     program: String,
     span: Span,
     body: Vec<OwnedStmt>,
-    /// Whether the function returns `ProgramResult`/`Result`. An accessor that
-    /// returns an account is not an instruction handler.
     returns_result: bool,
 }
 
-/// A statement, lowered to what the check analysis reads. `syn`'s AST is
-/// owned, but lowering keeps the analysis independent of parser types and
-/// makes the source text of every expression available where it was written.
 enum OwnedStmt {
     Expr(OwnedExpr),
-    /// `require!(cond, ...)` / `assert!(cond, ...)`, either as a macro or as a
-    /// function call.
     Require(OwnedExpr),
     If {
         condition: OwnedExpr,
@@ -107,20 +89,16 @@ struct OwnedExpr {
 }
 
 enum ExprKind {
-    /// A path; the last segment's name.
     Path(String),
-    /// `base.name`
     Field {
         base: Box<OwnedExpr>,
         name: String,
     },
-    /// `receiver.method(args)`
     Method {
         receiver: Box<OwnedExpr>,
         name: String,
         args: Vec<OwnedExpr>,
     },
-    /// `callee(args)`
     Call {
         callee: Box<OwnedExpr>,
         args: Vec<OwnedExpr>,
@@ -132,10 +110,7 @@ enum ExprKind {
     },
     Not(Box<OwnedExpr>),
     Bool(bool),
-    /// `base[index]`, named by its source text; the element is kept for the
-    /// lowering, not read by the analysis.
     Index,
-    /// Anything else, with its source text.
     Other,
 }
 
@@ -201,8 +176,6 @@ fn lower_handler(
     }
 }
 
-/// Direct calls in a body, by callee name. Used only to tell an accessor from
-/// an instruction.
 fn called_names(body: &[OwnedStmt]) -> std::collections::BTreeSet<String> {
     let mut out = std::collections::BTreeSet::new();
     for statement in body {
@@ -287,8 +260,6 @@ fn lower_block(
         .collect()
 }
 
-/// The source and index are threaded so that lowering stays a pure function
-/// of the parsed file; nested blocks are lowered with the same source.
 fn lower_statement(statement: &Stmt, file: &str, source: &str, index: &SourceIndex) -> OwnedStmt {
     match statement {
         Stmt::Expr(expression, _) => match expression {
@@ -530,10 +501,6 @@ fn rejects_macro(mac: &syn::Macro) -> bool {
     })
 }
 
-/// Reduces the parsed signature to whether any parameter is an `AccountInfo`
-/// container. `&[AccountInfo]`, `&[&AccountInfo]` and `Vec<AccountInfo>` all
-/// count; a lone `&AccountInfo` does not, because it cannot carry an
-/// instruction's account list.
 fn takes_account_info(signature: &syn::Signature, index: &SourceIndex) -> bool {
     signature.inputs.iter().any(|argument| match argument {
         FnArg::Typed(argument) => {
@@ -544,8 +511,6 @@ fn takes_account_info(signature: &syn::Signature, index: &SourceIndex) -> bool {
     })
 }
 
-/// The program a file belongs to: `programs/<name>/...`, `<name>/src/...`, or
-/// the file stem.
 fn program_name(path: &str) -> String {
     let parts: Vec<&str> = path.split('/').collect();
     if let Some(position) = parts.iter().position(|part| *part == "programs")
@@ -692,8 +657,6 @@ fn check_statement(statement: &OwnedStmt, state: &mut State) {
     }
 }
 
-/// `must_hold`: the expression is a guard that must be true for execution to
-/// continue.
 fn check_expression(expression: &OwnedExpr, must_hold: bool, state: &mut State) {
     match &expression.kind {
         ExprKind::Not(inner) => check_expression(inner, !must_hold, state),
@@ -828,7 +791,6 @@ fn owner_field(expression: &OwnedExpr) -> Option<String> {
     }
 }
 
-/// `(left, right, key_side, span)` when either side reads a `.key`/`.key()`.
 fn key_pair(left: &OwnedExpr, right: &OwnedExpr) -> Option<(String, String, String, Span)> {
     let left_key = key_operand(left);
     let right_key = key_operand(right);

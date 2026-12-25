@@ -1,6 +1,3 @@
-//! The Move subset of the rules. Same ids as Solidity: a privileged signer
-//! is still RG02, a test-only mint paid to the attacker is still RG06.
-
 use super::{Call, TestFn};
 use crate::finding::Severity;
 use crate::identity::{is_attacker_name, role_word};

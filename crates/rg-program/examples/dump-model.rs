@@ -1,11 +1,3 @@
-//! Print the entry-point authority model for a target directory.
-//!
-//! This is a debugging tool over `rg-program`; it reads only the directory it
-//! is given and never runs a rule. The same document is available from
-//! `realism-gate check --dump-program <dir>`.
-//!
-//! Usage: `cargo run -p rg-program --example dump-model -- <target-dir>`
-
 #![forbid(unsafe_code)]
 
 use std::path::PathBuf;

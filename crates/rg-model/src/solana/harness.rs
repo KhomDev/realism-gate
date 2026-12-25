@@ -1,23 +1,7 @@
-//! What a call means in a Solana program test.
-//!
-//! The harnesses recognised are `solana-program-test` (`ProgramTest`,
-//! `BanksClient`, `ProgramTestContext`), LiteSVM, Mollusk, anchor-client and
-//! anchor-litesvm in Rust, and Anchor's TypeScript client
-//! (`@coral-xyz/anchor`), web3.js, bankrun and LiteSVM in TypeScript. They are
-//! matched by method and path names, not by type, because the tool never
-//! resolves packages: `svm.set_account(..)` is a direct account write whatever
-//! `svm` is. Both languages reach this module in the same spelling (see
-//! [`super::parse_ts`]), so `svm.setAccount(..)` is matched as `set_account`.
-//! A wrapper the test defines itself is inlined, so its calls to the harness
-//! are seen where they happen.
-
 use super::trace::Call;
 use crate::identity::words;
 use crate::ir::{Expr, ExprKind};
 
-/// Harness methods that are never resolved to a function of the test's own
-/// code, so `svm.set_account(..)` stays an account write even when a fixture
-/// type defines a method with the same name.
 pub const METHODS: &[&str] = &[
     "add_account",
     "add_account_with_base64_data",
@@ -50,8 +34,6 @@ pub const METHODS: &[&str] = &[
     "warp_to_slot",
 ];
 
-/// Mollusk calls that run one or more instructions; the `validate` variants
-/// also check the result against a list of `Check`s.
 const MOLLUSK_RUNS: &[&str] = &[
     "process_instruction",
     "process_and_validate_instruction",
@@ -61,61 +43,36 @@ const MOLLUSK_RUNS: &[&str] = &[
     "process_and_validate_transaction_instructions",
 ];
 
-/// The fee payer Anchor's TypeScript provider signs every transaction with:
-/// `provider.wallet`. The tool names it `wallet`, as `provider.wallet` is.
 pub const PROVIDER_WALLET: &str = "wallet";
 
-/// The payer an anchor-client `Client` signs every request with.
 pub const CLIENT_PAYER: &str = "payer";
 
-/// What a harness call does to the world the test runs in.
 #[derive(Debug, Clone)]
 pub enum Event<'p> {
-    /// A transaction is built and signed, sent through an Anchor client, or
-    /// Mollusk runs instructions.
     Transaction {
-        /// The keypairs whose signatures it carries: signer lists
-        /// (`&[&payer, &attacker]`) or single signers, as written.
         signers: Vec<&'p Expr>,
-        /// A signer the call adds without naming it: the Anchor provider's
-        /// wallet or the anchor-client payer.
         implicit: Option<&'static str>,
-        /// The fee payer, when the call names one: the `Some(&payer)` of
-        /// `Transaction::new_signed_with_payer`, or the first signer of
-        /// web3.js's `sendAndConfirmTransaction`. This is recorded apart from
-        /// the signer list because paying a fee is not holding an authority.
         payer: Option<&'p Expr>,
-        /// What the transaction runs: instructions, instruction lists, or
-        /// the Anchor builder call that names the instruction
-        /// (`program.methods.withdraw(amount)`).
         instructions: Vec<&'p Expr>,
-        /// The accounts an Anchor builder passes:
-        /// `.accounts({ vault, authority: admin.publicKey })`.
         accounts: Option<&'p Expr>,
     },
-    /// An account's lamports, data or owner are set directly:
-    /// `set_account`, `add_account`.
     WriteAccount {
         target: &'p Expr,
         account: Option<&'p Expr>,
     },
-    /// Account data recorded elsewhere is loaded: real state, copied in.
-    LoadAccount { target: &'p Expr },
-    /// Lamports sent from the harness's faucet. This is a real system
-    /// transfer, the same one an attacker could make with their own lamports.
+    LoadAccount {
+        target: &'p Expr,
+    },
     Airdrop {
         target: &'p Expr,
         amount: Option<&'p Expr>,
     },
-    /// A program is loaded at an address.
-    LoadProgram { id: &'p Expr, code: Vec<&'p Expr> },
-    /// A client for a live cluster is created: what it reads is the chain as
-    /// it is when the test runs.
+    LoadProgram {
+        id: &'p Expr,
+        code: Vec<&'p Expr>,
+    },
     LiveRpc,
-    /// A transaction is sent. When the trace does not show it being built
-    /// (it comes from code the tool does not read), the send stands for it.
     Send,
-    /// A test harness is constructed.
     Harness,
 }
 
@@ -124,9 +81,6 @@ fn path_ends(path: &str, suffix: &[&str]) -> bool {
     suffix.len() <= segs.len() && suffix.iter().rev().zip(&segs).all(|(a, b)| a == b)
 }
 
-/// The method calls of a chain, outermost first, ending where the chain
-/// stops being method calls: `program.methods.x(a).signers(s)` gives
-/// `signers(s)` then `x(a)`.
 fn chain(e: &Expr) -> Vec<(&str, &[Expr], &Expr)> {
     let mut out = Vec::new();
     let mut cur = e;
@@ -139,18 +93,12 @@ fn chain(e: &Expr) -> Vec<(&str, &[Expr], &Expr)> {
     out
 }
 
-/// Whether a call's callee is a member of `program.methods`, as in
-/// `program.methods.withdraw(amount)`.
 fn is_methods_call(call: &Expr) -> bool {
     matches!(&call.kind, ExprKind::Call { callee, .. }
         if matches!(&callee.kind, ExprKind::Member(base, _)
             if matches!(&base.kind, ExprKind::Member(_, m) if m == "methods")))
 }
 
-/// An Anchor request builder sent with `.rpc()` (TypeScript) or `.send()`
-/// (anchor-client):
-/// `program.methods.withdraw(a).accounts({..}).signers([admin]).rpc()`,
-/// `program.request().accounts(..).args(..).signer(&admin).send()`.
 fn anchor_builder<'p>(c: &Call<'p>) -> Option<Event<'p>> {
     let terminal = matches!(
         (c.name.as_str(), c.args.len()),
@@ -196,8 +144,6 @@ fn anchor_builder<'p>(c: &Call<'p>) -> Option<Event<'p>> {
     })
 }
 
-/// Anchor's legacy namespace: `program.rpc.withdraw(amount, { accounts,
-/// signers })`.
 fn anchor_rpc_namespace<'p>(c: &Call<'p>) -> Option<Event<'p>> {
     let receiver = c.receiver?;
     if !matches!(&receiver.kind, ExprKind::Member(_, m) if m == "rpc") {
@@ -220,7 +166,6 @@ fn anchor_rpc_namespace<'p>(c: &Call<'p>) -> Option<Event<'p>> {
     })
 }
 
-/// Whether `e` is written as a list: `&[..]`, `[..]`, `vec![..]`.
 fn is_list(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Unary(op, inner) if op == "&" => is_list(inner),
@@ -230,9 +175,6 @@ fn is_list(e: &Expr) -> bool {
     }
 }
 
-/// The signers of `tx.sign(..)`: Rust passes a list and a blockhash
-/// (`tx.sign(&[&payer], hash)`), web3.js passes the keypairs
-/// (`tx.sign(payer, attacker)`).
 fn sign_signers(args: &[Expr]) -> Vec<&Expr> {
     let rust_form = args.len() == 2
         && (is_list(&args[0]) || words(&args[1].text).iter().any(|w| w.contains("hash")));
@@ -243,7 +185,6 @@ fn sign_signers(args: &[Expr]) -> Vec<&Expr> {
     }
 }
 
-/// The event a call causes, if it is a harness call.
 pub fn event<'p>(c: &Call<'p>) -> Option<Event<'p>> {
     let args = c.args;
     let arg = |i: usize| args.get(i);
@@ -410,8 +351,6 @@ pub fn event<'p>(c: &Call<'p>) -> Option<Event<'p>> {
     }
 }
 
-/// Mollusk calls that check their result against `Check`s count as
-/// assertions.
 pub fn is_validating_run(name: &str) -> bool {
     MOLLUSK_RUNS.contains(&name) && name.contains("validate")
 }

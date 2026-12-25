@@ -1,11 +1,3 @@
-//! Solidity: external and public functions, their modifiers and their
-//! `msg.sender` guards.
-//!
-//! `solar`, the parser written for the Foundry toolchain, parses each file.
-//! The parsed file is lowered into a small owned model immediately, so the
-//! parser's arena can be dropped and contracts from different files can be
-//! lined up for inheritance. The rules are documented on [`crate`].
-
 use crate::synutil::short;
 use crate::{
     AccountConstraint, Authority, EntryPoint, EntryPointKind, Language, Program, Provenance, Span,
@@ -16,7 +8,6 @@ use solar_parse::interface::source_map::{FileName, SourceMap};
 use solar_parse::interface::{ColorChoice, Session, Span as SolarSpan};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// How deep a modifier or an internal helper call is followed.
 const MAX_FOLLOW_DEPTH: usize = 3;
 
 pub(crate) fn collect(
@@ -671,8 +662,6 @@ fn find_function<'a>(linear: &[&'a SolContract], name: &str) -> Option<&'a SolFn
     })
 }
 
-/// The inheritance order `project.rs` uses: the contract first, then bases
-/// depth-first, most derived first, without repeats.
 fn linearize<'a>(contract: &'a SolContract, all: &'a [SolContract]) -> Vec<&'a SolContract> {
     let mut out: Vec<&'a SolContract> = Vec::new();
     let mut stack = vec![contract];

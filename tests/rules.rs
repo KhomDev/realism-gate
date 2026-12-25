@@ -1,7 +1,3 @@
-//! Every rule against its fixtures: each `bad/` file fires exactly its own
-//! rule, at the expected line and severity, and nothing else; every `good/`
-//! file fires nothing.
-
 use realism_gate::Severity::{self, Error, Note, Warn};
 use realism_gate::declaration::Declaration;
 use realism_gate::engine::{LoadedDeclaration, Options, analyze};
@@ -42,12 +38,6 @@ fn run(paths: &[&str], declaration: Option<&str>) -> Vec<(String, Severity, Stri
         .collect()
 }
 
-/// The severity a finding ships at: the rule's own level `raw`, capped by the
-/// RG-A5 severity floor for the rule in the file's language
-/// (`rules::measured`, derived from `data/measured.json`). While every
-/// committed cell is in-sample the floor is `note`, so this is `note`; when a
-/// fresh FINAL cell lifts a rule, the raw level written in the test is what
-/// the assertion checks again.
 fn floored(rule: &str, file: &str, raw: Severity) -> Severity {
     realism_gate::rules::measured::shipped(
         rule,
@@ -414,12 +404,6 @@ fn ts_rg03_payer_is_deployer() {
     );
 }
 
-/// The binding spec treats a grant signed by a role holder as a harness
-/// grant, even when the grant happens in the exploit. L19 labelled this class
-/// false-positive ("the exploit is the admin action"); the project's F1
-/// binding tests require the flag. The disagreement is an adjudication
-/// question, recorded here rather than coded away: RG01 stays, and the plan
-/// drops it from the default profile until a second reader decides.
 #[test]
 fn rg01_still_fires_on_an_exploit_grant_per_the_binding_spec() {
     for path in [
@@ -482,9 +466,6 @@ fn ts_rg10_no_baseline() {
     );
 }
 
-/// The setup-word fallback must not demote the attack itself. The same PoC as
-/// `RG10_no_baseline.ts` with the exploit instruction renamed
-/// `initializeWithdraw`: 1.5.4 reported nothing here.
 #[test]
 fn ts_rg10_setup_word_exploit() {
     expect(
@@ -493,8 +474,6 @@ fn ts_rg10_setup_word_exploit() {
     );
 }
 
-/// The same with an ordinary setup call before the renamed exploit: 1.5.5
-/// reported nothing here.
 #[test]
 fn ts_rg10_setup_word_exploit_after_setup() {
     expect(

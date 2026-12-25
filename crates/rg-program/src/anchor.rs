@@ -1,9 +1,3 @@
-//! Anchor: `#[program]` instructions and their `#[derive(Accounts)]` structs.
-//!
-//! The rules are documented on [`crate`]. Everything here reads Rust source
-//! that has already been confined and read by [`crate::TargetRoot`]; nothing
-//! in this module touches the filesystem.
-
 use crate::synutil::{SourceIndex, mentions_ident, short};
 use crate::{
     AccountConstraint, Authority, ConstraintKind, EntryPoint, EntryPointKind, Language,
@@ -14,7 +8,6 @@ use syn::punctuated::Punctuated;
 use syn::spanned::Spanned;
 use syn::{BinOp, Expr, Field, Fields, Item, ItemFn, ItemMod, ItemStruct, Meta, Token, Type};
 
-/// How deep nested `#[derive(Accounts)]` structs are followed.
 const MAX_NESTED_ACCOUNTS: usize = 8;
 
 pub(crate) fn collect(
@@ -38,8 +31,6 @@ pub(crate) fn collect(
     (programs, collector.notes)
 }
 
-/// Whether a Rust source looks like an Anchor program or accounts file. Used
-/// by the native resolver to avoid reading the same instructions twice.
 pub(crate) fn is_anchor_source(source: &str) -> bool {
     source.contains("#[program]")
         || source.contains("derive(Accounts)")
@@ -117,7 +108,6 @@ impl Collector {
     }
 }
 
-/// A `#[program]` module and its instruction functions.
 struct AnchorProgram {
     name: String,
     id: Option<String>,
@@ -127,9 +117,7 @@ struct AnchorProgram {
 
 struct Instruction {
     name: String,
-    /// The `Context<T>` accounts type, when the argument names one.
     accounts_ty: Option<String>,
-    /// Why the accounts type could not be read, when it could not.
     context_reason: Option<String>,
     span: Span,
 }
@@ -183,7 +171,6 @@ fn instruction(function: &ItemFn, file: &str, index: &SourceIndex) -> Instructio
     }
 }
 
-/// The last type argument of the first argument's `Context<...>`.
 fn context_accounts(function: &ItemFn) -> Result<String, String> {
     let name = function.sig.ident.to_string();
     let Some(syn::FnArg::Typed(argument)) = function.sig.inputs.first() else {
@@ -240,8 +227,6 @@ struct AccountsStruct {
     file: String,
     span: Span,
     fields: Vec<AccountField>,
-    /// Set when an `#[account(...)]` attribute could not be parsed: the
-    /// authority answer may be incomplete, so the entry point is `Unknown`.
     error: Option<String>,
 }
 
@@ -249,8 +234,6 @@ struct AccountField {
     name: String,
     is_signer: bool,
     optional_signer: bool,
-    /// The outer type name under `Box`/`Option` (`Account`, `Signer`, or a
-    /// nested accounts struct).
     type_name: Option<String>,
     span: Span,
     attrs: FieldAttrs,
@@ -258,9 +241,7 @@ struct AccountField {
 
 #[derive(Default)]
 struct FieldAttrs {
-    /// `#[account(signer)]`
     signer: bool,
-    /// `#[account(constraint = x.is_signer)]` and friends.
     constraint_signers: Vec<(String, Span)>,
     has_one: Vec<(String, Span)>,
     owner: Vec<(String, Span)>,
@@ -271,7 +252,6 @@ struct FieldAttrs {
 }
 
 impl FieldAttrs {
-    /// The constraint that binds a signer field to a configured key, if any.
     fn role_binding(&self, signers: &[String]) -> Option<(String, Span)> {
         for (left, right, span) in &self.key_eq {
             let left = trim_expr(left);
@@ -338,18 +318,8 @@ fn accounts_struct(structure: &ItemStruct, file: &str, index: &SourceIndex) -> A
     }
 }
 
-/**
- * One comma-separated argument of `#[account(...)]`.
- *
- * `Meta` cannot represent the bare keyword `mut`, which Anchor uses for a
- * writable account (`#[account(mut)]`), nor the `@ Error` suffix Anchor
- * allows on a constraint (`has_one = admin @ Error::Unauthorized`). Both are
- * parsed here; `@` names the error a failed check returns and carries no
- * authority meaning.
- */
 enum AccountArg {
     Mut,
-    /// Boxed: `Meta` is several times larger than the `Mut` marker.
     Meta(Box<Meta>),
 }
 
@@ -411,8 +381,6 @@ fn account_field(
     }
 }
 
-/// The account wrapper's name: `Signer`, `Account`, `AccountInfo`, or a
-/// nested accounts struct, with `Box`/`Option`/references stripped.
 fn outer_type_name(ty: &Type) -> Option<String> {
     match ty {
         Type::Path(path) => {
@@ -430,7 +398,6 @@ fn outer_type_name(ty: &Type) -> Option<String> {
     }
 }
 
-/// `Signer<'info>` anywhere under `Box`/`Option`.
 fn signer_wrapper(ty: &Type) -> (bool, bool) {
     match ty {
         Type::Path(path) => {
@@ -769,7 +736,6 @@ fn resolve_instruction(
     }
 }
 
-/// Every signer field of the struct, including nested accounts structs.
 fn signer_names(
     accounts: &AccountsStruct,
     structs: &BTreeMap<String, Vec<AccountsStruct>>,
@@ -805,7 +771,6 @@ fn collect_signer_names(
     visit.remove(&accounts.name);
 }
 
-/// The accounts struct a non-signer field names, if any.
 fn nested_struct<'a>(
     field: &AccountField,
     structs: &'a BTreeMap<String, Vec<AccountsStruct>>,
@@ -950,9 +915,6 @@ fn join(prefix: &str, name: &str) -> String {
     }
 }
 
-/// The crate a source path belongs to: the `programs/<name>` directory when
-/// the path has one, else the directory above `src`, else the file's own
-/// directory. Two files with the same root are in the same crate.
 fn crate_root(path: &str) -> String {
     let parts: Vec<&str> = path.split('/').collect();
     if let Some(position) = parts.iter().position(|part| *part == "programs")
@@ -1048,8 +1010,6 @@ fn parse_idls(texts: &[(String, String)], notes: &mut Vec<String>) -> Vec<Idl> {
     out
 }
 
-/// The IDL that describes `program`, if one does. A name match is preferred; a
-/// single IDL that lists one of the program's instructions is used otherwise.
 fn idl_for_program<'a>(
     program: &AnchorProgram,
     idls: &'a [Idl],
@@ -1177,7 +1137,6 @@ fn cross_check_idl(
     }
 }
 
-/// `initializeVault` and `initialize_vault` are the same instruction.
 fn normalize_name(name: &str) -> String {
     let mut out = String::new();
     let mut previous_lower = false;

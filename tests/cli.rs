@@ -1,5 +1,3 @@
-//! The binary: exit codes, output formats, and subcommands.
-
 use std::path::PathBuf;
 use std::process::{Command, Output};
 
@@ -80,8 +78,6 @@ fn an_error_exits_one() {
     assert!(out.contains("FAIL"));
 }
 
-/// A test that prints a value and asserts nothing passes whatever the value
-/// is, so the default gate fails it like a test that prints nothing.
 #[test]
 fn a_log_only_exploit_fails_the_default_gate() {
     let log_only = |extra: &[&str]| {

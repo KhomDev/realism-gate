@@ -1,6 +1,3 @@
-//! Rust (Solana) tests: what counts as a PoC, where findings are placed,
-//! and how declarations, suppressions and filters apply to them.
-
 use realism_gate::Severity::{self, Error, Note, Warn};
 use realism_gate::declaration::Declaration;
 use realism_gate::engine::{LoadedDeclaration, Options, Report, analyze};
@@ -30,12 +27,6 @@ fn report(paths: &[&str], declaration: Option<&str>, opts: &Options) -> Report {
     analyze(&project, loaded.as_ref(), opts)
 }
 
-/// The severity a finding ships at: the rule's own level `raw`, capped by the
-/// RG-A5 severity floor for the rule in the file's language
-/// (`rules::measured`, derived from `data/measured.json`). While every
-/// committed cell is in-sample the floor is `note`, so this is `note`; when a
-/// fresh FINAL cell lifts a rule, the raw level written in the test is what
-/// the assertion checks again.
 fn floored(rule: &str, file: &str, raw: Severity) -> Severity {
     realism_gate::rules::measured::shipped(
         rule,
@@ -44,7 +35,6 @@ fn floored(rule: &str, file: &str, raw: Severity) -> Severity {
     )
 }
 
-/// `want` with each raw level replaced by the level it ships at.
 fn shipped<'a>(
     want: Vec<(&'a str, Severity, &'a str, u32)>,
 ) -> Vec<(&'a str, Severity, &'a str, u32)> {
@@ -198,9 +188,6 @@ fn a_rust_file_that_does_not_parse_is_reported() {
     assert_eq!(r.summary.suites, 0);
 }
 
-/// The harness every documented example runs in: a LiteSVM and a
-/// solana-program-test setup, the usual `send` and `process` wrappers, and the
-/// keypairs the examples name.
 const EXAMPLE_PRELUDE: &str = r#"
 fn send(svm: &mut LiteSVM, ix: &Instruction, signers: &[&Keypair]) {
     let tx = Transaction::new_signed_with_payer(&[ix.clone()], Some(&signers[0].pubkey()), signers, svm.latest_blockhash());
@@ -229,8 +216,6 @@ fn example_rules(snippet: &str) -> Vec<&'static str> {
     r.active().map(|f| f.rule).collect()
 }
 
-/// Every Rust example in the rule pages does what the page says: the "fires
-/// on" one raises the rule, the "does not fire on" one does not.
 #[test]
 fn rust_examples_in_the_rule_pages_are_true() {
     use realism_gate::rules::{RULES, SolanaNotes};
@@ -369,7 +354,6 @@ fn anchor_litesvm_runs_instructions_and_its_assertions_count() {
     assert_eq!(example_rules(src), vec!["RG02"]);
 }
 
-/// A scratch Cargo-style project: tests live in `tests/`.
 fn cargo_project(name: &str, files: &[(&str, &str)]) -> PathBuf {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);

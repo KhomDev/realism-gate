@@ -1,10 +1,3 @@
-//! Lowers the `solar` Solidity AST into the owned model in [`crate::ir`].
-//!
-//! `solar` is the Solidity parser written for the Foundry toolchain. Using a
-//! real parser instead of regular expressions is what lets the rules tell a
-//! cheatcode call from a comment that mentions one, follow an argument into a
-//! nested call, and point at an exact line and column.
-
 use crate::ir::{
     Contract, ContractKind, Expr, ExprKind, FnKind, Function, Lit, Pos, StateVar, Stmt, StmtKind,
     Unit,
@@ -14,8 +7,6 @@ use solar_parse::ast::{self, LitKind};
 use solar_parse::interface::source_map::{FileName, SourceMap};
 use solar_parse::interface::{ColorChoice, Session, Span};
 
-/// Parses one Solidity source. Never panics on malformed input: parser errors
-/// are returned in [`Unit::errors`] alongside whatever the parser recovered.
 pub fn parse_source(path: &str, source: &str) -> Unit {
     let sess = Session::builder()
         .with_buffer_emitter(ColorChoice::Never)
@@ -56,12 +47,6 @@ pub fn parse_source(path: &str, source: &str) -> Unit {
     }
 }
 
-/// Reduces the parser's rendered diagnostics to `message (line N, column M)`.
-///
-/// The rendered form carries source excerpts and, in some builds, notes naming
-/// the parser's own source files on the machine that compiled it. Neither
-/// belongs in a report that may be shared, so only the headline and the
-/// position survive.
 fn summarize_diagnostics(rendered: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current: Option<String> = None;
@@ -210,8 +195,6 @@ impl Lower<'_> {
         }
     }
 
-    /// Lowers a block, stopping once control cannot fall through its last
-    /// statement. Returns whether the block itself does not fall through.
     fn block(&self, block: &ast::Block<'_>, out: &mut Vec<Stmt>) -> bool {
         for stmt in block.stmts.iter() {
             if self.stmt(stmt, out) {
@@ -230,9 +213,6 @@ impl Lower<'_> {
         false
     }
 
-    /// Whether a condition is a boolean literal (or `!` of one). Only those
-    /// branches are dropped; a dynamic condition keeps both branches, as the
-    /// IR has always done.
     fn const_bool(&self, e: &Expr) -> Option<bool> {
         match &e.kind {
             ExprKind::Lit(Lit::Bool(b)) => Some(*b),
@@ -241,8 +221,6 @@ impl Lower<'_> {
         }
     }
 
-    /// Lowers one statement. Returns true when control cannot continue after
-    /// it (an unconditional `return` or `revert`, or a block that ends in one).
     fn stmt(&self, s: &ast::Stmt<'_>, out: &mut Vec<Stmt>) -> bool {
         let pos = self.pos(s.span);
         match &s.kind {
@@ -396,8 +374,6 @@ impl Lower<'_> {
         }
     }
 
-    /// Returns `(positional or named argument values, call options)`. Named
-    /// arguments are kept in written order; the rules only need their values.
     fn call_args(&self, args: &ast::CallArgs<'_>) -> (Vec<Expr>, Vec<(String, Expr)>) {
         let values = match &args.kind {
             ast::CallArgsKind::Unnamed(items) => items.iter().map(|e| self.expr(e)).collect(),

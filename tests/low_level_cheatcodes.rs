@@ -1,12 +1,7 @@
-//! A cheatcode run through a low-level call to the `vm` address, or through an
-//! alias of it, must be read as the cheatcode it is.
-
 use realism_gate::engine::{Options, analyze};
 use realism_gate::finding::Severity;
 use realism_gate::project::Project;
 
-/// Every active finding, as (rule, message), when the exploit runs `step`
-/// before `vault.sweep(attacker)`.
 fn check_with(members: &str, step: &str) -> Vec<(String, String)> {
     let src = format!(
         r#"pragma solidity ^0.8.20;
@@ -128,7 +123,6 @@ fn an_unreadable_payload_is_reported() {
     }
 }
 
-/// An ordinary low-level call to a contract is what it was before.
 #[test]
 fn a_low_level_call_to_another_contract_is_left_alone() {
     for step in [
@@ -147,7 +141,6 @@ fn a_low_level_call_to_another_contract_is_left_alone() {
     }
 }
 
-/// `vm.expectRevert` is an assertion in this form too.
 #[test]
 fn an_expectation_through_a_low_level_call_is_an_assertion() {
     let src = r#"contract T { function test_x() public { address(vm).call(abi.encodeWithSignature("expectRevert()")); target.go(); } }"#;
@@ -157,7 +150,6 @@ fn an_expectation_through_a_low_level_call_is_an_assertion() {
     assert_eq!(rules, ["RG18"]);
 }
 
-/// Every active RG02 in the source, as (level `--fail-on` compares, evidence).
 fn rg02(src: &str) -> Vec<(Severity, String)> {
     let project = Project::from_sources(&[("test/Poc.t.sol", src)]);
     let report = analyze(&project, None, &Options::default());
@@ -188,9 +180,6 @@ contract PocTest is Test {{
     )
 }
 
-/// A prank written as `vm.prank(owner)` is in plain sight, so it stays a
-/// warning. One encoded into a low-level call has no such reading and fails
-/// the default gate.
 #[test]
 fn a_prank_hidden_in_a_low_level_call_is_an_error() {
     for step in PRANK {
@@ -216,8 +205,6 @@ fn a_prank_hidden_in_a_low_level_call_is_an_error() {
     }
 }
 
-/// One finding covers every prank as the same address. A plain one next to the
-/// hidden one must not lower it, and the finding points at the hidden one.
 #[test]
 fn a_plain_prank_does_not_cover_for_a_hidden_one() {
     let hidden = r#"address(vm).call(abi.encodeWithSignature("prank(address)", owner));"#;
@@ -232,14 +219,12 @@ fn a_plain_prank_does_not_cover_for_a_hidden_one() {
     }
 }
 
-/// The attacker is who the exploit may act as, however the prank is written.
 #[test]
 fn a_hidden_prank_as_the_attacker_is_not_a_privileged_step() {
     let step = r#"address(vm).call(abi.encodeWithSignature("prank(address)", attacker));"#;
     assert_eq!(rg02(&exploit(step)), []);
 }
 
-/// The same inside a contract the PoC defines and calls from the exploit.
 #[test]
 fn a_hidden_prank_in_the_pocs_own_contract_is_an_error() {
     let src = |prank: &str| {

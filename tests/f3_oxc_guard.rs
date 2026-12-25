@@ -1,18 +1,3 @@
-//! The guard in front of oxc (`parse_ts::neutralize_annotations`).
-//!
-//! `oxc_parser` 0.146.0 fails `debug_assert!(comment.is_pure())` at
-//! `lexer/trivia_builder.rs:62` when a `#__PURE__` comment precedes a
-//! statement label. The weekly fuzz job found it (input in
-//! `fuzz/corpus/typescript/regression_oxc_pure_comment.ts`). These tests run
-//! in a debug build, where the assertion is live:
-//!
-//! 1. the crash input and its minimised form parse without a panic;
-//! 2. an annotation before a flagged line moves no finding: the JSON report
-//!    is byte-identical to the one for the same file with a plain comment of
-//!    the same length;
-//! 3. the guard is a no-op on input without the markers, and on any input it
-//!    keeps the length and every line break.
-
 use proptest::prelude::*;
 use realism_gate::engine::{Options, analyze};
 use realism_gate::project::Project;
@@ -21,10 +6,8 @@ use realism_gate::solana::parse_ts::{neutralize_annotations, parse_fragment, par
 use std::borrow::Cow;
 use std::path::Path;
 
-/// The minimised upstream repro (`_orchestration/upstream/oxc/repro.ts`).
 const MINIMAL: &str = "//#__PURE__\n:";
 
-/// The same bug through a block comment and a real label.
 const LABEL: &str = "/*#__PURE__*/a:0";
 
 fn crash_input() -> String {
@@ -63,7 +46,6 @@ fn the_minimal_input_still_reaches_the_guard() {
 
 const RG02: &str = include_str!("fixtures/bad/RG02_privileged_signer.ts");
 
-/// RG02's fixture with `lines` inserted before line `at` (1-based).
 fn with_lines(at: usize, lines: &[&str]) -> String {
     let mut out: Vec<&str> = RG02.lines().collect();
     for (i, l) in lines.iter().enumerate() {
@@ -126,8 +108,6 @@ fn an_annotation_before_a_flagged_line_moves_no_finding() {
     }
 }
 
-/// Text built from the bytes that make up an annotation, so the generator
-/// often comes close to one.
 fn near_annotation() -> impl Strategy<Value = String> {
     proptest::collection::vec(
         prop_oneof![

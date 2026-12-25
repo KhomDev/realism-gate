@@ -1,23 +1,3 @@
-//! Solana program tests, in Rust and in Anchor's TypeScript.
-//!
-//! A test is checked when it drives a Solana test harness: in Rust
-//! `solana-program-test`, LiteSVM, Mollusk, anchor-client or anchor-litesvm;
-//! in TypeScript an Anchor program client, web3.js, bankrun or LiteSVM. It
-//! builds a harness, sends a transaction, or writes, loads or airdrops to an
-//! account. Other tests in the same tree are not proofs of concept and are
-//! skipped.
-//!
-//! The pipeline mirrors the Solidity one: [`parse_rust`] (with `syn`) and
-//! [`parse_ts`] (with oxc) lower each file into one model, [`trace`] rebuilds
-//! the order a test runs in with its helpers inlined, [`env`] decides who
-//! each keypair and account is, and [`rules`] reports what makes the PoC
-//! prove less than it claims. Nothing after the parsers depends on the
-//! language.
-//!
-//! The parsers live in `rg-frontend-rust` and `rg-frontend-ts`, and the
-//! environment, harness and trace in `rg-model`; this module re-exports them
-//! under the paths the pipeline used before the workspace split.
-
 pub mod rules;
 
 pub use rg_frontend_rust::parse_rust;
@@ -29,20 +9,14 @@ use crate::project::Project;
 use crate::rules::Raw;
 use std::collections::BTreeSet;
 
-/// A group of tests: the tests of one Rust module or one `describe` block of
-/// one file.
 #[derive(Debug, Clone)]
 pub struct Suite<'p> {
     pub unit: usize,
     pub dialect: ir::Dialect,
-    /// For Rust, the file stem, then the module path: `exploit`,
-    /// `lib::tests`. For TypeScript, the `describe` titles
-    /// (`vault > withdraw`), or the file stem outside any.
     pub name: String,
     pub tests: Vec<&'p ir::Function>,
 }
 
-/// Identities a `realism.yaml` declaration names.
 #[derive(Debug, Default, Clone)]
 pub struct Declared {
     pub attackers: BTreeSet<String>,
@@ -50,8 +24,6 @@ pub struct Declared {
     pub victims: BTreeSet<String>,
 }
 
-/// Every module or `describe` block of every Solana file that defines at
-/// least one test.
 pub fn suites(project: &Project) -> Vec<Suite<'_>> {
     let mut out: Vec<Suite<'_>> = Vec::new();
     for (unit, u) in project.units.iter().enumerate() {
@@ -90,12 +62,6 @@ fn is_setup_for_later_tests(project: &Project, suite: &Suite<'_>, test: &ir::Fun
         .any(|f| f.before.iter().any(|p| p.function == index && p.setup))
 }
 
-/// Runs the rules on one test. The [`Gate`] says whether the rules read it:
-/// when they do (`Gate::Checked`) the findings are in the `Some`; when they do
-/// not, the box is `None` and the gate names the reason (no Solana harness, or
-/// a TypeScript test whose title or body says it sets up, which later tests
-/// build on and are checked as their setup). The engine reports a skipped test
-/// with this reason, so "0 findings" on a gated test is never read as "clean".
 pub fn check_test(
     project: &Project,
     scopes: &trace::Scopes<'_>,
@@ -118,8 +84,6 @@ pub fn check_test(
     (gate, Some(rules::check_test(&ctx)))
 }
 
-/// The gate decision together with the trace it was made from, so a caller
-/// that reads the test does not build the trace twice.
 fn gate_with_trace<'p>(
     project: &'p Project,
     scopes: &trace::Scopes<'p>,
@@ -143,20 +107,14 @@ fn gate_with_trace<'p>(
     }
 }
 
-/// Whether [`check_test`] reads a test, and if not, why not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gate {
-    /// The rules run on this test.
     Checked,
-    /// A later test builds on this one (a TypeScript test whose title or body
-    /// says it sets the world up): it is read as part of the tests after it.
     SetupForLaterTests,
-    /// The test drives no Solana harness and calls no program code.
     NoHarness,
 }
 
 impl Gate {
-    /// The reason a test is not read, in words, or `None` when it is.
     pub fn reason(self) -> Option<&'static str> {
         match self {
             Gate::Checked => None,
@@ -170,11 +128,6 @@ impl Gate {
     }
 }
 
-/// Which gate [`check_test`] applies to `test`. A development harness that
-/// edits tests (`realism-gate mutate`) must only edit tests the rules read, or
-/// it counts a deliberate silence as a missed defect. The `Env` carries the
-/// declared actors, exactly as [`check_test`] builds it, so the two never
-/// disagree on whether a test drives a harness.
 pub fn gate(
     project: &Project,
     scopes: &trace::Scopes<'_>,
@@ -198,13 +151,6 @@ pub fn gate(
     }
 }
 
-/// Builds the exploit model of every checked test, for `--dump-model`.
-///
-/// The same tests `check` would model are included: a test that drives no
-/// harness and calls no program function is not a PoC and has no model. The
-/// order is the suite order, which is source order; the JSON is deterministic.
-/// `base` is the invocation directory: every path the model carries is
-/// rewritten relative to it, so an absolute input path never reaches the dump.
 pub fn dump_model(
     project: &Project,
     declared: &Declared,

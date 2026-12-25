@@ -1,13 +1,3 @@
-//! Git runs inside trees the checker does not trust: the `--target` repository
-//! (`--target`, `--target-commit`) and the working directory (`--changed-since`).
-//! The repository's own `.git/config` can name a program git will run:
-//! `core.fsmonitor`, `core.pager`, an alias, `diff.external`, a filter driver.
-//! Each test below plants one such setting that writes a marker file, runs the
-//! checker, and asserts that the marker was not written. Option-looking values
-//! for `--target-commit` and `--changed-since` must be refused.
-//!
-//! Fictional fixtures only. Each test uses its own temporary directories.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -34,8 +24,6 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// A path as a POSIX shell sees it: forward slashes, which Git for Windows'
-/// `sh` reads, and the shell quoting is the caller's.
 fn sh_path(p: &Path) -> String {
     p.display().to_string().replace('\\', "/")
 }
@@ -62,7 +50,6 @@ fn git(dir: &Path, args: &[&str]) -> Output {
 const VAULT: &str = "contract Vault {\n    uint256 public balance = 100;\n    function sweep(address) external { balance = 0; }\n}\n";
 const POC: &str = "contract Poc {\n    function test_drain() public {}\n}\n";
 
-/// A repository with two committed files and one commit. Returns the commit.
 fn repo(dir: &Path) -> String {
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::create_dir_all(dir.join("test")).unwrap();
@@ -75,8 +62,6 @@ fn repo(dir: &Path) -> String {
     String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
-/// A shell command that writes `marker` and then passes stdin through, so it
-/// also works as a filter driver.
 fn touch(marker: &Path) -> String {
     format!("touch '{}' && cat", sh_path(marker))
 }

@@ -1,20 +1,3 @@
-//! Property tests for the severity floor (RG-A5): the Wilson interval, the
-//! level a cell allows, and the cap applied to a raised severity.
-//!
-//! `precision_floor.rs` checks the build-time table against an independent
-//! re-implementation at fixed points. This file checks the invariants over
-//! every input proptest draws: bounds stay inside [0, 1], the level is monotone
-//! in TP, turning a TP into an FP never raises it, a cell that is not fresh
-//! never lifts a rule, and the cap is idempotent and never raises a finding.
-//!
-//! "One more FP never raises the level" is NOT an invariant: the floor needs
-//! n >= 10 for `warn`, so 9 TP and 0 FP is `note` while 9 TP and 1 FP (n = 10,
-//! Wilson lower bound 0.596) is `warn`. A false positive adds a sample before
-//! it lowers the bound. This is the pre-registered minimum n, not a defect;
-//! `an_added_false_positive_can_lift_a_cell_over_the_minimum_n` pins it, and
-//! the property below holds n fixed. (proptest found it on CI after passing
-//! locally; the earlier form of this property was wrong.)
-
 use proptest::prelude::*;
 use realism_gate::Severity;
 use realism_gate::rules::measured::{self, floor};
@@ -27,8 +10,6 @@ fn severity() -> impl Strategy<Value = Severity> {
     ]
 }
 
-/// Exhaustive over a grid, so the two level properties do not depend on which
-/// inputs proptest draws.
 #[test]
 fn the_level_is_monotone_over_every_small_cell() {
     for tp in 0u32..=150 {

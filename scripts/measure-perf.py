@@ -1,17 +1,4 @@
 #!/usr/bin/env python3
-"""Measures one realism-gate binary: its size and its run time over the
-pinned in-sample corpus. Standard library only.
-
-The corpus must already be fetched (scripts/bench-corpus.sh or eval/fetch.sh).
-Run time is the wall-clock time of `check src/test --format json`, measured
-RUNS times after one warm-up run; the median is the published figure. It
-depends on the machine, so the host is recorded next to it, and only figures
-from the same host are compared.
-
-Usage:
-  measure-perf.py BINARY LABEL OUT.json [--runs N]
-"""
-
 from __future__ import annotations
 
 import argparse

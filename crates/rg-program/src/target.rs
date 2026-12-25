@@ -1,17 +1,6 @@
-//! A bounded, target-confined view of the tree the model reads.
-//!
-//! The program model answers what the audited program requires. A deployment
-//! configuration, a workspace sibling or a `/etc` file is not evidence for it,
-//! so every read goes through [`TargetRoot`]: a relative path with no parent
-//! component, resolved under the canonical target root, with the final path
-//! checked to still be under it. A symlink that points outside the root is
-//! refused at that check, and the directory walk never follows one.
-
 use crate::ProgramError;
 use std::path::{Component, Path, PathBuf};
 
-/// Directory names that are never walked for sources: dependencies, build
-/// output and VCS metadata. Kept in step with `project.rs`'s list.
 const SKIP_DIRS: &[&str] = &[
     "lib",
     "node_modules",
@@ -22,45 +11,27 @@ const SKIP_DIRS: &[&str] = &[
     "artifacts",
 ];
 
-/// The largest single source file the model reads. Checked from metadata
-/// before the read, so an oversized file is refused without allocating it.
 pub const MAX_SOURCE_FILE_BYTES: u64 = 8 * 1024 * 1024;
-/// The largest total source text read in one model.
 pub const MAX_SOURCE_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
-/// The largest number of source files walked in one model.
 pub const MAX_SOURCE_FILES: usize = 20_000;
-/// How deep the directory walk goes.
 pub const MAX_WALK_DEPTH: usize = 64;
 
-/// The canonical target directory every read is confined to.
 #[derive(Debug, Clone)]
 pub struct TargetRoot {
     root: PathBuf,
     name: String,
 }
 
-/// The source files and IDL files found under a target root, in a stable
-/// order, with notes for anything skipped.
 #[derive(Debug, Default)]
 pub(crate) struct Inventory {
-    /// Rust sources, relative to the root, in scope for both Anchor and native
-    /// detection.
     pub rust: Vec<String>,
-    /// Solidity sources in scope: the contracts whose functions are entry
-    /// points.
     pub solidity: Vec<String>,
-    /// Solidity sources read only to resolve inherited contracts and
-    /// modifiers (Foundry `lib/`).
     pub solidity_deps: Vec<String>,
-    /// Anchor IDL files (`<dir>/target/idl/*.json`).
     pub idl: Vec<String>,
-    /// Files skipped, and why. Part of the model's notes.
     pub notes: Vec<String>,
 }
 
 impl TargetRoot {
-    /// Opens `root`. The path is canonicalised once, so every later prefix
-    /// check compares canonical paths.
     pub fn new(root: &Path) -> Result<Self, ProgramError> {
         let canonical = std::fs::canonicalize(root).map_err(|source| ProgramError::Io {
             path: root.to_path_buf(),
@@ -82,24 +53,14 @@ impl TargetRoot {
         })
     }
 
-    /// The target directory's own name. Serialised instead of the absolute
-    /// path: output never carries a host path.
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// The root path. Not serialised; used by tests and by the walk.
     pub fn root(&self) -> &Path {
         &self.root
     }
 
-    /// Resolves a relative path under the root and proves it stays there.
-    ///
-    /// Rejects, before touching the filesystem: an empty path, an absolute
-    /// path (including a Windows prefix or a drive-relative path), any `.` or
-    /// `..` component, and any other component that is not a normal name. It
-    /// then canonicalises the join - which resolves symlinks - and refuses the
-    /// result unless it is still under the canonical root.
     pub fn resolve(&self, relative: &str) -> Result<PathBuf, ProgramError> {
         let rel = Path::new(relative);
         if relative.is_empty() {
@@ -147,13 +108,6 @@ impl TargetRoot {
         Ok(canonical)
     }
 
-    /// Reads one source file as UTF-8 after the size check.
-    ///
-    /// An oversized file is refused by name from metadata; a file that changes
-    /// size between the metadata check and the read is refused after the read.
-    /// Non-UTF-8 bytes are refused: a source file the parser cannot decode is
-    /// not evidence, and lossy decoding would feed the parser characters that
-    /// are not in the file.
     pub fn read(&self, relative: &str) -> Result<String, ProgramError> {
         let full = self.resolve(relative)?;
         let meta = std::fs::symlink_metadata(&full).map_err(|source| ProgramError::Io {
@@ -188,16 +142,6 @@ impl TargetRoot {
         })
     }
 
-    /// Walks the target tree once, collecting Rust and Solidity sources and
-    /// Anchor IDLs in a stable order.
-    ///
-    /// Skips dependency and build directories, hidden directories and every
-    /// non-regular file (the walk never follows a symlink: `DirEntry`'s file
-    /// type is the link's own). Foundry `lib/` is read for Solidity because a
-    /// base contract's `onlyOwner` lives there, but its contracts are not
-    /// entry points, so those paths are recorded as dependencies. An Anchor
-    /// IDL lives in build output (`target/idl/`), so a directory named
-    /// `target` is not walked but its `idl` child is read.
     pub(crate) fn inventory(&self) -> Result<Inventory, ProgramError> {
         let mut inventory = Inventory::default();
         let mut total = 0u64;
@@ -314,8 +258,6 @@ impl TargetRoot {
         Ok(())
     }
 
-    /// Walks `lib/` for Solidity only. Foundry keeps base contracts there; a
-    /// Rust file under `lib/` is never program source.
     fn walk_lib(
         &self,
         dir: &Path,
@@ -397,7 +339,6 @@ impl TargetRoot {
         Ok(())
     }
 
-    /// Records `<dir>/idl/*.json` for an Anchor `target/` directory.
     fn collect_idl(
         &self,
         target_dir: &Path,
@@ -450,8 +391,6 @@ fn is_solidity_source(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".sol")
 }
 
-/// Whether a relative path sits under a dependency or build directory. Such a
-/// Solidity file is parsed for base contracts but is not an entry point.
 fn is_dependency_path(relative: &str) -> bool {
     relative
         .split('/')

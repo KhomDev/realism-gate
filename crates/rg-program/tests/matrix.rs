@@ -1,10 +1,3 @@
-//! The fixture matrix: every synthetic program resolves to exactly the
-//! authorities its source demands, at the file and line they are written.
-//!
-//! Each case names a source line by a marker rather than a hard-coded number,
-//! so a fixture edit cannot silently move an expected span; the marker's line
-//! is looked up in the fixture at test time and compared exactly.
-
 use rg_program::{Authority, EntryPointKind, Language, ProgramModel, Provenance};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};

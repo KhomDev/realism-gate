@@ -1,15 +1,3 @@
-//! Claims: what a finding says its PoC shows, bound to the evidence that
-//! would show it.
-//!
-//! A report can carry its claims as structured data (`claims.yaml`, schema
-//! `realism-gate.claims/v1`), as a YAML front-matter block at the top of the
-//! report, or not at all. When it does not, the reader extracts what parses
-//! reliably and labels the result `inferred`; an inferred binding never
-//! counts as a pass.
-//!
-//! The claim fields are fixed, and each one has a predicate in the binary
-//! crate's `bind` module. docs/claims.md is the table.
-
 pub mod extract;
 pub mod init;
 
@@ -18,28 +6,19 @@ use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::path::Path;
 
-/// The schema id a `claims.yaml` names.
 pub const SCHEMA: &str = "realism-gate.claims/v1";
-/// The default file name looked for next to the report.
 pub const FILE_NAME: &str = "claims.yaml";
 
-/// The status of one claim after binding it to the PoC.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Status {
-    /// The PoC contains the evidence this claim needs.
     Shown,
-    /// The PoC does not contain that evidence.
     NotShown,
-    /// The PoC contains evidence for the opposite.
     Contradicted,
-    /// The claim cannot be bound from source: no target commit, an
-    /// uncheckable precondition, an unrecognised impact.
     NotCheckable,
 }
 
 impl Status {
-    /// The uppercase label the table prints.
     pub fn label(self) -> &'static str {
         match self {
             Status::Shown => "SHOWN",
@@ -49,7 +28,6 @@ impl Status {
         }
     }
 
-    /// The JSON value.
     pub fn as_str(self) -> &'static str {
         match self {
             Status::Shown => "shown",
@@ -60,18 +38,14 @@ impl Status {
     }
 }
 
-/// How the claims were read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Binding {
-    /// Parsed from `claims.yaml` or a front-matter block.
     Structured,
-    /// Extracted from prose by heuristics.
     Inferred,
 }
 
 impl Binding {
-    /// The JSON value.
     pub fn as_str(self) -> &'static str {
         match self {
             Binding::Structured => "structured",
@@ -80,26 +54,18 @@ impl Binding {
     }
 }
 
-/// The top line of the table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Outcome {
-    /// Every claim is shown, or nothing but the fix row is open.
     Shown,
-    /// Nothing is contradicted, but a claim is not shown or not checkable.
     Incomplete,
-    /// A claim is contradicted by the PoC. Exits non-zero.
     Contradicted,
 }
 
-/// Who the PoC says the attacker is.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Attacker {
-    /// Any account with no role.
     AnyUser,
-    /// An account holding a named role.
     Role(String),
-    /// A named address.
     Address(String),
 }
 
@@ -131,7 +97,6 @@ impl Attacker {
         }
     }
 
-    /// The text the table prints.
     pub fn statement(&self) -> String {
         match self {
             Attacker::AnyUser => "any user, no role".to_string(),
@@ -140,7 +105,6 @@ impl Attacker {
         }
     }
 
-    /// The role this attacker holds, when it holds one.
     pub fn role(&self) -> Option<&str> {
         match self {
             Attacker::Role(name) => Some(name),
@@ -149,20 +113,13 @@ impl Attacker {
     }
 }
 
-/// What the PoC says happens.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Impact {
-    /// Value leaves the protocol.
     Drain,
-    /// Funds or a channel are stuck.
     Freeze,
-    /// The protocol stops working.
     Halt,
-    /// A call reverts, with no loss shown.
     Dos,
-    /// The accounting is wrong.
     MisAccounting,
-    /// A free-text impact. The predicate reads keywords out of it.
     Other(String),
 }
 
@@ -188,7 +145,6 @@ impl Impact {
         }
     }
 
-    /// The text the table prints.
     pub fn statement(&self) -> String {
         match self {
             Impact::Drain => "drain".to_string(),
@@ -201,8 +157,6 @@ impl Impact {
     }
 }
 
-/// What a finding claims. Every field is optional: a report that claims less
-/// gets fewer rows, not a weaker check.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Claims {
     pub attacker: Option<Attacker>,
@@ -216,7 +170,6 @@ pub struct Claims {
 }
 
 impl Claims {
-    /// Parses `claims.yaml` or a front-matter block.
     pub fn parse(text: &str) -> Result<Claims, String> {
         let raw: Raw = serde_saphyr::from_str(text).map_err(|e| e.to_string())?;
         let raw = raw.flatten()?;
@@ -253,7 +206,6 @@ impl Claims {
         Ok(out)
     }
 
-    /// True when the block states nothing.
     pub fn is_empty(&self) -> bool {
         self.attacker.is_none()
             && self.impact.is_none()
@@ -265,7 +217,6 @@ impl Claims {
             && self.fix.is_none()
     }
 
-    /// Every claim field this block states, in table order.
     pub fn rows(&self) -> Vec<RowClaim> {
         let mut out = Vec::new();
         if let Some(a) = &self.attacker {
@@ -314,7 +265,6 @@ impl Claims {
     }
 }
 
-/// One claim field's statement, before binding.
 #[derive(Debug, Clone)]
 pub struct RowClaim {
     pub field: &'static str,
@@ -337,24 +287,18 @@ fn non_empty(value: Option<String>, field: &str) -> Result<Option<String>, Strin
     }
 }
 
-/// One row of the claim table.
 #[derive(Debug, Clone, Serialize)]
 pub struct Row {
-    /// attacker, impact, asset, amount, preconditions, cited, fix.
     pub field: &'static str,
-    /// What the finding claims.
     pub claim: String,
-    /// What in the PoC was looked at.
     pub evidence: String,
     pub status: Status,
 }
 
-/// The bound claim table, as printed and as serialized under `claims`.
 #[derive(Debug, Clone, Serialize)]
 pub struct Table {
     pub schema: &'static str,
     pub binding: Binding,
-    /// Where the claims came from: a path, a front-matter block, or prose.
     pub source: String,
     pub outcome: Outcome,
     pub shown: usize,
@@ -365,9 +309,6 @@ pub struct Table {
 }
 
 impl Table {
-    /// Builds the table from bound rows. The counts and the outcome follow
-    /// from the rows; a fix row that is not shown does not make the PoC
-    /// incomplete, because `check` never runs a patch.
     pub fn new(binding: Binding, source: String, rows: Vec<Row>) -> Table {
         let count = |s: Status| rows.iter().filter(|r| r.status == s).count();
         let shown = count(Status::Shown);
@@ -397,7 +338,6 @@ impl Table {
         }
     }
 
-    /// The top line, after the rule findings.
     pub fn verdict(&self) -> String {
         match self.outcome {
             Outcome::Contradicted => format!(
@@ -419,21 +359,16 @@ impl Table {
         }
     }
 
-    /// Non-zero when the table says the report does not hold: a contradiction
-    /// is a defect, and an inferred binding is not a pass.
     pub fn fails(&self) -> bool {
         self.outcome == Outcome::Contradicted || self.binding == Binding::Inferred
     }
 }
 
-/// Claims plus where they came from.
 #[derive(Debug, Clone)]
 pub struct Loaded {
     pub claims: Claims,
     pub binding: Binding,
     pub source: String,
-    /// The claims text, when it came from a file or a front-matter block.
-    /// `None` for an inferred binding: there is nothing to hash.
     pub text: Option<String>,
 }
 
@@ -443,10 +378,6 @@ impl fmt::Display for Loaded {
     }
 }
 
-/// Reads claims for a run.
-///
-/// Order: `--claims FILE`, then `claims.yaml` next to the report, then a
-/// front-matter block in the report, then heuristics over the report's prose.
 pub fn resolve(
     report: Option<&Path>,
     claims: Option<&Path>,
@@ -530,8 +461,6 @@ fn read(path: &Path) -> Result<String, String> {
     crate::project::read_input(path).map_err(|e| e.to_string())
 }
 
-/// The YAML front-matter block of a markdown file: the text between a leading
-/// `---` line and the next `---` line.
 pub fn front_matter(text: &str) -> Option<&str> {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let first_end = line_end(text)?;
@@ -551,8 +480,6 @@ pub fn front_matter(text: &str) -> Option<&str> {
     None
 }
 
-/// The byte offset of the newline that ends the first line of `text`, or the
-/// length of `text` when it has none.
 fn line_end(text: &str) -> Option<usize> {
     if text.is_empty() {
         return None;
@@ -560,9 +487,6 @@ fn line_end(text: &str) -> Option<usize> {
     Some(text.find('\n').unwrap_or(text.len()))
 }
 
-/// Serde view of a claims block. Unknown keys are rejected so a typo is an
-/// error rather than a silently missing row. A nested `claims:` key is
-/// accepted because a report's front matter may hold other keys too.
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Raw {
@@ -589,9 +513,6 @@ struct Raw {
 }
 
 impl Raw {
-    /// Merges a nested `claims:` block into the top level. A field named in
-    /// both places is an error, as docs/claims.md says: silently choosing one
-    /// would let a report say two different things about the same claim.
     fn flatten(self) -> Result<Raw, String> {
         let Some(inner) = self.claims else {
             return Ok(self);

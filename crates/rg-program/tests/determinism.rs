@@ -1,5 +1,3 @@
-//! The model is byte-identical across runs and is valid JSON.
-
 use rg_program::ProgramModel;
 use std::path::{Path, PathBuf};
 

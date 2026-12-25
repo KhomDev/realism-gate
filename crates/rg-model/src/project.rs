@@ -1,12 +1,8 @@
-//! Source discovery, loading, and inheritance resolution.
-
 use crate::ir::{Contract, ContractKind, FnKind, Function, Unit};
 use crate::parse::parse_source;
 use std::fmt;
 use std::path::{Path, PathBuf};
 
-/// Directory names that never hold the tests under review: dependencies,
-/// build output, and VCS metadata.
 const SKIP_DIRS: &[&str] = &[
     "lib",
     "node_modules",
@@ -17,17 +13,10 @@ const SKIP_DIRS: &[&str] = &[
     "artifacts",
 ];
 
-/// The largest single source file this program reads. A PoC is a test, not a
-/// vendored tree, and the limit is checked from metadata before the read, so
-/// an oversized file is refused without allocating it.
 pub const MAX_SOURCE_FILE_BYTES: u64 = 8 * 1024 * 1024;
-/// The largest total source text read in one run.
 pub const MAX_SOURCE_TOTAL_BYTES: u64 = 128 * 1024 * 1024;
-/// The largest number of source files read in one run.
 pub const MAX_SOURCE_FILES: usize = 20_000;
-/// How deep directory discovery goes.
 pub const MAX_WALK_DEPTH: usize = 64;
-/// The largest `--report`, `--claims`, `--declaration` or `--config` file.
 pub const MAX_INPUT_BYTES: u64 = 16 * 1024 * 1024;
 
 #[derive(Debug)]
@@ -99,17 +88,6 @@ impl fmt::Display for LoadError {
 
 impl std::error::Error for LoadError {}
 
-/// Reads a `--report`, `--claims`, `--declaration` or `--config` file after
-/// checking its size from metadata, so a huge input is refused by name rather
-/// than read whole.
-///
-/// Only regular files are read, and the type is checked with
-/// `symlink_metadata`: a FIFO has length zero and `read_to_string` would
-/// block forever on it, and a symlink can point at a different file each
-/// time. Symlinks are refused too; `docs/limitations.md` states the policy.
-/// The check is not atomic with the open: a path swapped in between can still
-/// block or read a different file, so these inputs must come from a trusted
-/// location.
 pub fn read_input(path: &Path) -> Result<String, LoadError> {
     let meta = std::fs::symlink_metadata(path).map_err(|e| LoadError::Io(path.to_path_buf(), e))?;
     if !meta.file_type().is_file() {
@@ -162,9 +140,6 @@ fn add_file(
     Ok(())
 }
 
-/// Every Solidity, Rust and TypeScript or JavaScript file under `paths`,
-/// sorted, with dependency and build directories skipped. A path given explicitly is always included, even if it
-/// sits inside a skipped directory.
 pub fn discover(paths: &[PathBuf]) -> Result<Vec<PathBuf>, LoadError> {
     let mut out = Vec::new();
     let mut total = 0u64;
@@ -231,8 +206,6 @@ fn is_source(name: &str) -> bool {
         || crate::solana::parse_ts::is_script_path(name)
 }
 
-/// The path as displayed in output: relative to `base` when it is inside it,
-/// always with forward slashes. Output never carries an absolute host path.
 pub fn display_path(path: &Path, base: &Path) -> String {
     let rel = path
         .strip_prefix(base)
@@ -242,14 +215,6 @@ pub fn display_path(path: &Path, base: &Path) -> String {
     text.strip_prefix("./").unwrap_or(&text).to_string()
 }
 
-/// Parses one source with the parser its extension calls for: `.rs` is Rust,
-/// a script is TypeScript or JavaScript, everything else is Solidity. `None`
-/// for a script that is not a Solana test: it imports no Solana package.
-///
-/// A file with broken line endings — `CR CR LF` (what a naive Windows
-/// text-mode rewrite produces) or a lone `CR` with no `LF` — is parsed, but
-/// records a warning. The tool is otherwise silent on it, and "no finding"
-/// then reads as "clean" when the parser saw one long line. Added in 1.5.9.
 pub fn parse_any(path: &str, source: &str) -> Option<Unit> {
     let mut unit = match extension(path).as_deref() {
         Some("rs") => crate::solana::parse_rust::parse_source(path, source),
@@ -265,9 +230,6 @@ pub fn parse_any(path: &str, source: &str) -> Option<Unit> {
     Some(unit)
 }
 
-/// A warning when the source has `CR CR LF` or a lone `CR` line ending.
-/// `None` for plain `LF` and standard `CRLF`. The count is the number of lines
-/// the file reads as on a lone `LF`, which is what the parsers see.
 fn line_ending_warning(source: &str) -> Option<String> {
     let bytes = source.as_bytes();
     let doubled = bytes.windows(3).any(|w| w == b"\r\r\n");
@@ -308,34 +270,26 @@ fn parse_move(path: &str, source: &str) -> Unit {
     }
 }
 
-/// A set of parsed files: Solidity contracts that inherit from one another,
-/// and Rust tests with the helpers they share.
 #[derive(Debug, Default)]
 pub struct Project {
     pub units: Vec<Unit>,
 }
 
-/// A contract together with the index of the file that defines it.
 #[derive(Debug, Clone, Copy)]
 pub struct Located<'p> {
     pub unit: usize,
     pub contract: &'p Contract,
 }
 
-/// A concrete contract with at least one test function.
 #[derive(Debug, Clone)]
 pub struct Suite<'p> {
     pub unit: usize,
     pub contract: &'p Contract,
-    /// The contract first, then its bases, depth first, without repeats. This
-    /// approximates Solidity's linearization closely enough to find the most
-    /// derived definition of a function.
     pub linear: Vec<Located<'p>>,
     pub tests: Vec<&'p Function>,
 }
 
 impl<'p> Suite<'p> {
-    /// The most derived definition of `name` with a body.
     pub fn function(&self, name: &str) -> Option<(usize, &'p Function)> {
         self.linear
             .iter()
@@ -343,8 +297,6 @@ impl<'p> Suite<'p> {
             .find_map(|(i, l)| l.contract.function(name).map(|f| (i, f)))
     }
 
-    /// The definition of `name` in the first base after position `after` of
-    /// the linearization. This resolves `super.name()`.
     pub fn function_after(&self, after: usize, name: &str) -> Option<(usize, &'p Function)> {
         self.linear
             .iter()
@@ -353,16 +305,12 @@ impl<'p> Suite<'p> {
             .find_map(|(i, l)| l.contract.function(name).map(|f| (i, f)))
     }
 
-    /// The position of the contract called `name` in the linearization.
     pub fn position_of(&self, name: &str) -> Option<usize> {
         self.linear.iter().position(|l| l.contract.name == name)
     }
 }
 
 impl Project {
-    /// Parses every file. Read errors abort; parse errors are kept per file.
-    /// A file over the per-file limit, or a set over the total limit, is
-    /// refused from metadata before it is read.
     pub fn load(files: &[PathBuf], base: &Path) -> Result<Project, LoadError> {
         let mut units = Vec::with_capacity(files.len().min(MAX_SOURCE_FILES));
         let mut total = 0u64;
@@ -406,10 +354,6 @@ impl Project {
         }
     }
 
-    /// Resolves a contract name as seen from file `from`: a definition in the
-    /// same file wins, then the first definition in path order. Many PoC
-    /// collections reuse one suite name in every file, so the same-file
-    /// preference is what keeps them apart.
     pub fn resolve(&self, from: usize, name: &str) -> Option<Located<'_>> {
         let local = self.units[from]
             .contracts
@@ -449,7 +393,6 @@ impl Project {
         out
     }
 
-    /// Concrete contracts that Foundry would run tests on.
     pub fn suites(&self) -> Vec<Suite<'_>> {
         let mut out = Vec::new();
         for (unit, u) in self.units.iter().enumerate() {
@@ -483,9 +426,6 @@ impl Project {
         out
     }
 
-    /// Whether `ty` names a contract defined in file `unit`. A contract written
-    /// next to the test is the PoC's own helper (an attack contract, a
-    /// receiver), not the code under review.
     pub fn defined_in(&self, unit: usize, ty: &str) -> bool {
         let name = ty.trim();
         self.units[unit].contracts.iter().any(|c| c.name == name)
@@ -500,8 +440,6 @@ impl Project {
     }
 }
 
-/// Foundry runs public or external functions whose name starts with `test`.
-/// Invariant and fuzz-campaign entry points are out of scope for v0.1.
 pub fn is_test_function(f: &Function) -> bool {
     f.kind == FnKind::Function
         && f.name.starts_with("test")

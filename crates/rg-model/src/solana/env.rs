@@ -1,12 +1,3 @@
-//! Who is who in a Solana test: the attacker's keypair, the harness's payer,
-//! a role holder, an ordinary user, and the program's own accounts.
-//!
-//! As in Solidity, this is read from names and data flow, never from the
-//! program: an account is the protocol's when the test derives it as a PDA,
-//! addresses it by a fixed public key, or names it for protocol state
-//! (`vault`, `pool`, `config`). A `realism.yaml` declaration overrides the
-//! attacker heuristic.
-
 use super::harness::{self, Event};
 use super::trace::{Call, OpKind, Trace, is_identity_shaped, key};
 use crate::identity::{
@@ -16,25 +7,17 @@ use crate::ir::{Expr, ExprKind};
 use crate::project::Project;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// What an account or keypair is presumed to be.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Class {
-    /// The harness's fee payer: `payer` from `ProgramTest::start()`,
-    /// `context.payer`, or an Anchor provider's `provider.wallet`.
     Payer,
     Attacker,
-    /// An ordinary user: a victim, a depositor, `alice`.
     User,
-    /// A test double.
     Mock,
-    /// An account of the protocol under test. The string says why.
     Protocol(String),
-    /// The address of a program the test loads.
     Program,
     Unknown,
 }
 
-/// Words that name protocol state rather than a person.
 const PROTOCOL_WORDS: &[&str] = &[
     "vault",
     "pool",
@@ -56,7 +39,6 @@ const PROTOCOL_WORDS: &[&str] = &[
     "pda",
 ];
 
-/// Calls that derive a program-derived address.
 const PDA_CALLS: &[&str] = &[
     "find_program_address",
     "find_program_address_sync",
@@ -65,7 +47,6 @@ const PDA_CALLS: &[&str] = &[
     "get_program_address",
 ];
 
-/// Calls that build a fixed public key from a literal.
 const FIXED_KEY_CALLS: &[&str] = &[
     "pubkey!",
     "from_str",
@@ -74,10 +55,8 @@ const FIXED_KEY_CALLS: &[&str] = &[
     "new_const",
 ];
 
-/// Calls that make a fresh, empty keypair or address.
 const FRESH_CALLS: &[&str] = &["new_unique", "new", "generate", "default"];
 
-/// Crates whose `ID` is a well-known program, not the program under test.
 const LIBRARY_CRATES: &[&str] = &[
     "system_program",
     "spl_token",
@@ -96,8 +75,6 @@ const LIBRARY_CRATES: &[&str] = &[
     "memo",
 ];
 
-/// The well-known program ids `@solana/web3.js` and `@solana/spl-token`
-/// export, which are not the program under test.
 const LIBRARY_IDS: &[&str] = &[
     "TOKEN_PROGRAM_ID",
     "TOKEN_2022_PROGRAM_ID",
@@ -109,11 +86,8 @@ const LIBRARY_IDS: &[&str] = &[
     "COMPUTE_BUDGET_PROGRAM_ID",
 ];
 
-/// Words that name the harness's fee payer under a TypeScript provider:
-/// `provider.wallet`, `provider.publicKey`.
 const WALLET_WORDS: &[&str] = &["wallet", "provider"];
 
-/// A role assignment the harness makes.
 #[derive(Debug, Clone)]
 pub struct Grant {
     pub grantee: String,
@@ -121,8 +95,6 @@ pub struct Grant {
     pub op: usize,
 }
 
-/// The name of the called function, for `f(..)`, `a::f(..)` or `x.f(..)`.
-/// A macro keeps its `!`: `pubkey!(..)` is not `kp.pubkey()`.
 fn callee_name(e: &Expr) -> Option<&str> {
     let ExprKind::Call { callee, .. } = &e.kind else {
         return None;
@@ -134,7 +106,6 @@ fn callee_name(e: &Expr) -> Option<&str> {
     }
 }
 
-/// The call wrapped by `.unwrap()`, `.expect(..)` and `?`-free chains.
 fn peel_unwrap(e: &Expr) -> &Expr {
     if let ExprKind::Call { callee, .. } = &e.kind
         && let ExprKind::Member(base, m) = &callee.kind
@@ -156,12 +127,6 @@ fn peel_unwrap(e: &Expr) -> &Expr {
     e
 }
 
-/// The names of the instruction builders an expression uses, following helper
-/// parameters to the caller's argument and locals a few levels deep:
-/// `new Transaction().add(ix)` reaches `set_oracle_ix`; an Anchor
-/// `program.methods.setFee(..)` yields `setFee`. Account arguments are not
-/// read, so an `overflow_ix(&owner.pubkey())` is not mistaken for a gated
-/// instruction because its argument is called `owner`.
 fn instruction_names(
     env: &Env<'_>,
     op: &super::trace::Op<'_>,
@@ -208,8 +173,6 @@ fn instruction_names(
     }
 }
 
-/// A word in `name` that marks a role, unless the name also says whose it
-/// is: `user_authority` and `attacker_owner` are not roles.
 pub fn role_of(name: &str) -> Option<String> {
     let base = name.rsplit("::").next().unwrap_or(name);
     let ws = words(base);
@@ -219,17 +182,11 @@ pub fn role_of(name: &str) -> Option<String> {
     role_word(base)
 }
 
-/// Facts about the identities a test uses, gathered from its whole trace.
 #[derive(Debug, Default)]
 pub struct Env<'p> {
     pub assigns: BTreeMap<String, Vec<&'p Expr>>,
-    /// Every `Expr` that is a declaration's initializer (`let x = ..`). A
-    /// name is a compile-time constant only when all of its assignments are
-    /// in here; a later assignment may run in a branch.
     pub declared: BTreeSet<usize>,
-    /// `const` and `static` items of the files the test reads.
     pub consts: BTreeMap<String, &'p Expr>,
-    /// Keys of the program ids the test loads.
     pub programs: BTreeSet<String>,
     pub grants: Vec<Grant>,
     pub declared_attackers: BTreeSet<String>,
@@ -385,8 +342,6 @@ impl<'p> Env<'p> {
         self.class_depth(k, 0)
     }
 
-    /// The class of an address written inline rather than through a local:
-    /// `Pubkey::from_str(PRICE).unwrap()`, `Pubkey::find_program_address(..).0`.
     pub fn class_of_expr(&self, e: &Expr) -> Option<Class> {
         match callee_name(peel_unwrap(e)) {
             Some(n) if PDA_CALLS.contains(&n) => {
@@ -469,15 +424,11 @@ impl<'p> Env<'p> {
         Class::Unknown
     }
 
-    /// Whether `k` is a fixed address written in the test:
-    /// `pubkey!("..")`, `Pubkey::from_str(..)`, `new PublicKey("..")`.
     pub fn is_fixed(&self, k: &str) -> bool {
         let fixed = |e: &Expr| callee_name(e).is_some_and(|n| FIXED_KEY_CALLS.contains(&n));
         self.values(k).iter().any(|v| fixed(v)) || self.consts.get(k).is_some_and(|v| fixed(v))
     }
 
-    /// Whether `k` was made fresh by the test: `Keypair::new()`,
-    /// `Pubkey::new_unique()`.
     pub fn is_fresh(&self, k: &str) -> bool {
         self.values(k).iter().any(|v| {
             let v = peel_unwrap(v);
@@ -488,7 +439,6 @@ impl<'p> Env<'p> {
         })
     }
 
-    /// Why `k` is presumed to hold a role, if it is.
     pub fn privileged(&self, k: &str) -> Option<String> {
         self.privileged_depth(k, 0)
     }
@@ -534,8 +484,6 @@ impl<'p> Env<'p> {
         None
     }
 
-    /// Whether an expression names the program under test: a loaded
-    /// program's id, `crate::ID`, `program_id`, or `my_program::ID`.
     pub fn is_program_under_test(&self, e: &Expr) -> bool {
         let k = key(e);
         if self.programs.contains(&k) {
@@ -558,11 +506,6 @@ impl<'p> Env<'p> {
         }
     }
 
-    /// Whether `e` is a compile-time constant in this test: a literal, a
-    /// `const` item, an arithmetic combination of constants, or a local whose
-    /// every assignment is its declaration's constant initializer. A name
-    /// assigned later, even once and even to a constant, is not constant: the
-    /// assignment may be inside a branch or a `catch` that did not run.
     pub fn is_constant(&self, e: &Expr) -> bool {
         self.is_constant_depth(e, 0)
     }
@@ -606,9 +549,6 @@ impl<'p> Env<'p> {
     }
 }
 
-/// The accounts of an Anchor builder whose instruction builds or
-/// reconfigures the protocol, as an object literal:
-/// `program.methods.initialize().accounts({ admin: attacker.publicKey })`.
 fn configuring_accounts<'p>(c: &Call<'p>) -> &'p [(String, Expr)] {
     let Some(Event::Transaction {
         accounts: Some(accounts),
@@ -629,8 +569,6 @@ fn configuring_accounts<'p>(c: &Call<'p>) -> &'p [(String, Expr)] {
     }
 }
 
-/// Whether a struct or call name builds or reconfigures the protocol:
-/// `Initialize`, `InitPool`, `UpdateConfig`, `SetAdmin`.
 fn is_configuring(name: &str) -> bool {
     words(name).iter().any(|w| {
         matches!(
@@ -651,10 +589,6 @@ fn is_configuring(name: &str) -> bool {
     })
 }
 
-/// Instruction text that reads as gated: `sweep_ix`, `set_fee`, `admin_withdraw`.
-///
-/// The RG03 severity decision needs this, and so does the environment's
-/// role-grant classification; it lives here because both read the environment.
 pub fn instruction_looks_gated(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
     const NEEDLES: &[&str] = &[

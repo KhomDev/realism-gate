@@ -1,28 +1,7 @@
-//! Metamorphic / invariance relations over the committed fixtures.
-//!
-//! The brief (lesson 2) says a byte-identical golden manifest only proves the
-//! committed fixtures still render the same; it does not prove that a change
-//! which means nothing to a reader means nothing to the tool. These relations
-//! do:
-//!
-//! * appending comments or blank lines does not change a finding;
-//! * adding leading blank lines only shifts every line by the same amount;
-//! * renaming a local variable, a helper or a test function does not change a
-//!   finding, except in the two places a rule is documented to read the name
-//!   (a Solana instruction's setup word, and an Anchor test title's leading
-//!   verb), which are pinned separately at the bottom.
-//!
-//! Every relation runs the same pipeline the binary uses (`Project` +
-//! `analyze`), in process, over every `tests/fixtures/bad/` source. A relation
-//! that fails is a defect or a documented exception; it is never weakened.
-
 use realism_gate::engine::{Options, analyze};
 use realism_gate::project::Project;
 use std::path::PathBuf;
 
-/// A finding reduced to the parts a meaningless edit must not touch: the
-/// rule, its position, and its severity. Messages and evidence quote source
-/// text and names, so they are deliberately not compared here.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct Flag {
     rule: String,
@@ -55,7 +34,6 @@ fn one(path: &str, source: &str) -> Vec<Flag> {
     flags(&[(path, source)])
 }
 
-/// Every `.sol`, `.rs` and `.ts` file under `tests/fixtures/bad/`.
 fn bad_fixtures() -> Vec<(String, String)> {
     let dir = root().join("tests/fixtures/bad");
     let mut out = Vec::new();
@@ -124,9 +102,6 @@ fn leading_blank_lines_only_shift_the_line_numbers() {
     }
 }
 
-/// Rename the first `function test_*`, `fn test_*` declaration in place. This
-/// keeps every other line and column identical, so a relation that holds must
-/// return exactly the same flags.
 fn renamed_test(source: &str) -> Option<String> {
     for (needle, replacement) in [
         ("function test_", "function test_renamedX"),

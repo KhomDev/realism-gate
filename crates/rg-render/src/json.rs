@@ -1,10 +1,3 @@
-//! JSON output, schema version 1. Fields are only ever added within a schema
-//! version; a removal or a change of meaning bumps `schema`.
-//!
-//! Each finding carries one added field, `measured`: its rule's fresh record
-//! for the finding's language (`rules::measured::Record`). Everything else is
-//! the `report/v1` shape of `engine::Report`, field for field and in order.
-
 use super::{TOOL, VERSION};
 use crate::engine::{ChangedSince, ParseError, Report, SkippedTest, Summary};
 use crate::finding::Finding;
@@ -26,9 +19,6 @@ fn is_false(b: &bool) -> bool {
     !*b
 }
 
-/// `engine::Report` with the measured record on each finding. The field list
-/// mirrors `Report`; `a_finding_gains_only_its_measured_record` fails if the
-/// two drift apart.
 #[derive(Serialize)]
 struct Body<'a> {
     summary: &'a Summary,
@@ -56,8 +46,6 @@ struct Measured<'a> {
     measured: Record,
 }
 
-/// The fresh record a finding prints: its rule, in its file's language, with
-/// the level the rule raised next to the level the finding ships at.
 pub fn record(f: &Finding) -> Record {
     Record {
         raised: Some(f.raised),
@@ -148,8 +136,6 @@ mod tests {
         }
     }
 
-    /// `report/v1` is additive: removing `measured` from every finding gives
-    /// exactly what serializing `Report` itself gives.
     #[test]
     fn a_finding_gains_only_its_measured_record() {
         let r = report();

@@ -1,10 +1,3 @@
-//! What one PoC test does, in the terms the claim predicates ask about.
-//!
-//! The rules already rebuild each test's trace. Binding a claim needs the same
-//! and a little more: who sends each exploit call, which assertions the
-//! exploit makes, which values it reads, and which rules fired on it. This
-//! module collects exactly that and nothing that needs the network.
-
 use crate::declaration::Declaration;
 use crate::engine::{Options, Report};
 use crate::identity::{Env, key};
@@ -14,29 +7,20 @@ use crate::rules::evidence::{Subject, reads_in};
 use crate::trace::{self, CallClass, OpKind, Trace};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// One assertion the exploit makes.
 #[derive(Debug, Clone)]
 pub struct AssertFact {
-    /// `assertEq`, `expectRevert`, ...
     pub method: String,
-    /// The call as written.
     pub text: String,
-    /// Each argument as written.
     pub args: Vec<String>,
-    /// Whether an argument reads a balance, a total supply or another
-    /// measured value.
     pub reads_value: bool,
 }
 
 impl AssertFact {
-    /// Whether this assertion says "this call reverts".
     pub fn is_revert(&self) -> bool {
         let m = self.method.as_str();
         m.starts_with("expectRevert") || m.starts_with("expectPartialRevert")
     }
 
-    /// The revert selector, when the assertion names one:
-    /// `expectRevert(ReserveBackingShortfall)` -> `ReserveBackingShortfall`.
     pub fn revert_selector(&self) -> Option<String> {
         if !self.is_revert() {
             return None;
@@ -49,8 +33,6 @@ impl AssertFact {
         Some(arg.to_string())
     }
 
-    /// An equality between two quantities the test wrote: `assertEq(drawn,
-    /// locked)`. Constants on both sides are not a claim about impact.
     pub fn is_equality_pair(&self) -> bool {
         match self.method.as_str() {
             "assertEq" | "assertEqDecimal" => {
@@ -64,7 +46,6 @@ impl AssertFact {
     }
 }
 
-/// Splits a comparison written in a condition: `a == b` -> `("==", "a", "b")`.
 pub fn split_comparison(text: &str) -> Option<(&str, &str, &str)> {
     for op in ["==", ">=", "<=", "!=", ">", "<"] {
         if let Some((l, r)) = text.split_once(op) {
@@ -78,52 +59,36 @@ pub fn split_comparison(text: &str) -> Option<(&str, &str, &str)> {
     None
 }
 
-/// Everything one test shows, as far as the claim predicates need it.
 #[derive(Debug, Clone, Default)]
 pub struct TestFacts {
     pub suite: String,
     pub file: String,
     pub test: String,
-    /// Canonical keys of the accounts that send the exploit's calls.
     pub senders: BTreeSet<String>,
-    /// The same senders, in the order the exploit first uses them.
     pub sender_order: Vec<String>,
-    /// The `makeAddr`/`vm.label` label of a sender, when it has one.
     pub labels: BTreeMap<String, String>,
-    /// Senders that hold a role, with the reason the analysis gives.
     pub privileged_senders: Vec<(String, String)>,
-    /// Assertions the exploit makes, in order.
     pub asserts: Vec<AssertFact>,
-    /// External methods the exploit calls.
     pub external_methods: BTreeSet<String>,
-    /// Measurement reads anywhere in the exploit.
     pub value_reads: Vec<String>,
-    /// A value was read before the exploit changed state.
     pub baseline_read: bool,
-    /// Rule ids that fired on this test.
     pub findings: BTreeSet<&'static str>,
-    /// The test creates a fork or reads a live cluster (RG11's shape).
     pub live_chain: bool,
 }
 
 impl TestFacts {
-    /// Assertions that read a balance, a total supply or another measured
-    /// value: the evidence a value impact needs.
     pub fn measure_asserts(&self) -> Vec<&AssertFact> {
         self.asserts.iter().filter(|a| a.reads_value).collect()
     }
 
-    /// Assertions other than "it reverts".
     pub fn non_revert_asserts(&self) -> Vec<&AssertFact> {
         self.asserts.iter().filter(|a| !a.is_revert()).collect()
     }
 
-    /// Revert assertions.
     pub fn revert_asserts(&self) -> Vec<&AssertFact> {
         self.asserts.iter().filter(|a| a.is_revert()).collect()
     }
 
-    /// Assertions that compare two different quantities.
     pub fn equality_asserts(&self) -> Vec<&AssertFact> {
         self.asserts
             .iter()
@@ -131,30 +96,21 @@ impl TestFacts {
             .collect()
     }
 
-    /// The assertion that best compares two named quantities. A side that
-    /// repeats a word from the claim counts most: `assertEq(drawn, locked)`
-    /// beats `assertEq(shipped, SURPLUS)` for a claim about what was drawn
-    /// and locked. Then both sides an identifier, then no arithmetic.
     pub fn best_equality_assert(&self, claim: &BTreeSet<String>) -> Option<&AssertFact> {
         self.equality_asserts()
             .into_iter()
             .max_by_key(|a| equality_score(a, claim))
     }
 
-    /// Whether a rule fired on this test.
     pub fn fired(&self, rule: &str) -> bool {
         self.findings.contains(rule)
     }
 
-    /// Whether any of `rules` fired on this test.
     pub fn fired_any(&self, rules: &[&str]) -> Option<&'static str> {
         self.findings.iter().find(|r| rules.contains(*r)).copied()
     }
 }
 
-/// How good an equality assertion is as evidence for an amount claim: how
-/// many of the claim's own words it names (0-2), then both sides an
-/// identifier, then neither side arithmetic.
 pub fn equality_score(a: &AssertFact, claim: &BTreeSet<String>) -> (usize, bool, bool) {
     let sides: Vec<String> = a
         .args
@@ -187,7 +143,6 @@ fn reads_in_text(e: &crate::ir::Expr) -> BTreeMap<String, Subject> {
     out
 }
 
-/// Every identifier an expression mentions.
 fn idents_in(e: &crate::ir::Expr, out: &mut BTreeSet<String>) {
     if let crate::ir::ExprKind::Ident(name) = &e.kind {
         out.insert(name.clone());
@@ -197,9 +152,6 @@ fn idents_in(e: &crate::ir::Expr, out: &mut BTreeSet<String>) {
     }
 }
 
-/// Locals that hold a measured value, directly or through one other local:
-/// `uint256 profit = after - before` is a measurement even though the
-/// assertion only names `profit`.
 fn measured_locals(trace: &Trace<'_>) -> BTreeMap<String, bool> {
     let mut measured: BTreeMap<String, bool> = BTreeMap::new();
     for op in &trace.ops {
@@ -224,7 +176,6 @@ fn measured_locals(trace: &Trace<'_>) -> BTreeMap<String, bool> {
     measured
 }
 
-/// Collects one test's facts.
 fn one(
     project: &Project,
     report: &Report,
@@ -342,7 +293,6 @@ fn one(
     facts
 }
 
-/// Facts for every test the run checks, in source order.
 pub fn collect(
     project: &Project,
     report: &Report,

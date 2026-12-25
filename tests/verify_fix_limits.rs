@@ -1,13 +1,3 @@
-//! `verify-fix` on the host: what the decision trusts. The sandbox attestation
-//! is read from the environment (`REALISM_GATE_SANDBOX=1`) and from two marker
-//! files, so an agent with a shell can satisfy it. Changing that policy is a
-//! separate decision (see docs/threat-model.md, H1). These tests pin what the
-//! current policy does, so a change to it is a visible change.
-//!
-//! The forge binary named here does not exist. The host decision comes before
-//! forge runs, so the error text shows which branch was taken: the refusal, or
-//! the attempt to run forge.
-
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
@@ -29,8 +19,6 @@ fn scratch(name: &str) -> PathBuf {
     dir
 }
 
-/// True when this machine is a container, where the marker files exist and
-/// the no-attestation case cannot be tested.
 fn in_a_container() -> bool {
     Path::new("/.dockerenv").is_file() || Path::new("/run/.containerenv").is_file()
 }

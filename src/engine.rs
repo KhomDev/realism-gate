@@ -1,5 +1,3 @@
-//! Runs the rules over a project and assembles the report.
-
 use crate::declaration::Declaration;
 use crate::finding::{Finding, Severity, Suppression};
 use crate::identity::Env;
@@ -15,36 +13,19 @@ use regex::Regex;
 pub use rg_model::report::{ChangedSince, ParseError, Report, SkippedTest, Summary};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// Index used in [`Raw::unit`] for findings filed against the declaration.
 pub const DECLARATION_UNIT: usize = usize::MAX;
 
 #[derive(Debug, Default, Clone)]
 pub struct Options {
-    /// Run only these rules (ids). Empty means all.
     pub only: BTreeSet<String>,
-    /// Never run these rules (ids).
     pub skip: BTreeSet<String>,
     pub match_test: Option<Regex>,
     pub match_contract: Option<Regex>,
-    /// Rule id -> the severity every finding of that rule takes.
     pub severity: BTreeMap<String, Severity>,
-    /// Displayed paths whose suites are not checked and whose findings are not
-    /// reported. Their contracts are still read as bases.
     pub exclude: Vec<Regex>,
-    /// When set, only findings in these files, or raised in a suite defined
-    /// in one of them, are reported (`--changed-since`).
     pub only_files: Option<BTreeSet<String>>,
-    /// Honor `realism-gate: allow` comments in the files under review.
-    /// Default off: the repo under review cannot silence the gate. The author
-    /// switch is `--trust-inline-allows`.
     pub trust_inline_allows: bool,
-    /// Protocol tree and commit for RG20. Absent means the citation check
-    /// does not run.
     pub citations: Option<crate::cite::Index>,
-    /// The RG-A1 program model of `--model-target`, when one was supplied.
-    /// The Solana rules and the Solidity RG02/RG03 read entry-point
-    /// authorities from it; without one they read the test's own grant data
-    /// and names, and never guess.
     pub program_model: Option<rg_program::ProgramModel>,
 }
 
@@ -64,7 +45,6 @@ impl Options {
     }
 }
 
-/// A declaration together with where it came from.
 pub struct LoadedDeclaration<'a> {
     pub decl: &'a Declaration,
     pub path: String,

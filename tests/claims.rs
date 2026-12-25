@@ -1,9 +1,3 @@
-//! Claims: parsing, binding, the acceptance fixture, the card and init-claims.
-//!
-//! `examples/rain-usdr` is the RAINUSDR-1622 case study reduced to four tests.
-//! The acceptance test here is the plan's section 1.1 table: every claim
-//! SHOWN except the fix row, which `check` cannot show.
-
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
@@ -68,9 +62,6 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
-/// The target tree of the fixture as a throwaway git repo, the same way
-/// examples/rain-usdr/make-target-repo.sh builds it: fixed identity, fixed
-/// dates. Returns the directory and the commit.
 fn target_repo() -> (PathBuf, String) {
     let dir = scratch("target");
     // `protocol/`, not `target/`: the repository gitignores build output
@@ -102,7 +93,6 @@ fn target_repo() -> (PathBuf, String) {
     (dir, sha)
 }
 
-/// Everything the fixture proves, in one command. This is the acceptance run.
 fn rain_usdr(args: &[&str]) -> Output {
     let (target, commit) = target_repo();
     let mut all: Vec<String> = vec![
@@ -719,8 +709,6 @@ contract Poc {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// Runs `check` with an unprivileged attacker claim on one PoC source and
-/// returns the parsed JSON and the process output. Fictional fixtures only.
 fn attacker_claim_on(name: &str, source: &str) -> (Value, Output) {
     let dir = scratch(name);
     std::fs::write(dir.join("Poc.t.sol"), source).unwrap();
