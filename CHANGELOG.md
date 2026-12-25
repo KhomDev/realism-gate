@@ -8,6 +8,19 @@ may change in any minor release.
 
 ## [Unreleased]
 
+### Added
+
+- **`realism-gate trace` runs a PoC once and reports the cheatcodes that did the
+  attacker's work.** It reads forge's call trace, so it sees a cheatcode however
+  the source spelled it: in a helper contract, encoded into a low-level call, or
+  left active by `setUp`. It covers pranks as the target's deployer, owner or a
+  contract (RG02), `store` (RG04), `etch` (RG05) and `deal` or a written token
+  balance on the target (RG06). It is opt-in and runs only in a container, which
+  has no network, so a fork test cannot be traced. A run that failed, was
+  skipped or used something it does not judge is `INCOMPLETE` (exit 2), never
+  clean. Its precision has not been measured. See [docs/trace.md](docs/trace.md).
+  `check` is unchanged and still never runs a test.
+
 ## [1.8.1] - 2026-12-24
 
 Patch release: a security fix for `verify-fix --allow-host`. No rule, severity,

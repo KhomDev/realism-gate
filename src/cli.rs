@@ -66,6 +66,11 @@ pub enum Command {
         long_about = "Run a PoC before and after a patch. The PoC must pass, then fail.\n\nOpt-in. `check` never executes a test and never calls this. Forge runs on this machine. Refuses a project with `ffi = true`, and refuses the host unless `--sandbox` or `--allow-host` is set. See docs/verify-fix.md."
     )]
     VerifyFix(VerifyArgs),
+    #[command(
+        about = "Run a PoC once in a container and report the cheatcodes that did the attacker's work",
+        long_about = "Run a PoC once in a container and report the cheatcodes that did the attacker's work.\n\nOpt-in, and only in a container: it needs Docker or Podman and never runs forge on this machine. Foundry only, without a network, so a fork test cannot be traced. See docs/trace.md."
+    )]
+    Trace(TraceArgs),
     #[command(about = "Write a commented claims template from a finding's headings and citations")]
     InitClaims(InitClaimsArgs),
     #[command(
@@ -135,6 +140,38 @@ pub struct VerifyArgs {
     #[arg(help = "Run forge on this host anyway. Still refused when foundry.toml enables ffi")]
     #[arg(long, conflicts_with = "sandbox")]
     pub allow_host: bool,
+}
+
+#[derive(clap::Args, Debug)]
+pub struct TraceArgs {
+    #[arg(help = "The Foundry test file (`test/Poc.t.sol`)")]
+    #[arg(long, required_unless_present = "print_dockerfile")]
+    pub poc: Option<PathBuf>,
+    #[arg(help = "Passed to `forge test --match-test`")]
+    #[arg(long, value_name = "REGEX")]
+    pub match_test: Option<String>,
+    #[arg(help = "The project. Default: the current directory")]
+    #[arg(long, value_name = "DIR")]
+    pub root: Option<PathBuf>,
+    #[arg(
+        help = "The container image. It must hold forge 1.5.1 and the compilers the project needs, and is never pulled"
+    )]
+    #[arg(long, default_value = verify_fix::container::DEFAULT_IMAGE)]
+    pub image: String,
+    #[arg(help = "The container engine: `docker`, or one with the same arguments")]
+    #[arg(long, default_value = "docker")]
+    pub engine: PathBuf,
+    #[arg(long, value_enum, default_value_t = TraceFormat::Text)]
+    pub format: TraceFormat,
+    #[arg(help = "Print the Dockerfile of the default image and exit")]
+    #[arg(long)]
+    pub print_dockerfile: bool,
+}
+
+#[derive(clap::ValueEnum, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TraceFormat {
+    Text,
+    Json,
 }
 
 #[derive(clap::Args, Debug)]
@@ -321,6 +358,7 @@ pub fn run(cli: Cli) -> Result<ExitCode, String> {
             Ok(ExitCode::SUCCESS)
         }
         Command::VerifyFix(args) => verify_fix_cmd(args),
+        Command::Trace(args) => trace_cmd(args),
         Command::InitClaims(args) => init_claims_cmd(args),
         Command::Mutate(args) => mutate_cmd(args),
         Command::Init { force } => {
@@ -392,6 +430,84 @@ fn verify_fix_cmd(args: VerifyArgs) -> Result<ExitCode, String> {
         }
         Err(e) => Err(e.0),
     }
+}
+
+fn trace_cmd(args: TraceArgs) -> Result<ExitCode, String> {
+    use verify_fix::container::{DOCKERFILE, TraceRequest, trace};
+    use verify_fix::trace::Verdict;
+    if args.print_dockerfile {
+        print!("{DOCKERFILE}");
+        return Ok(ExitCode::SUCCESS);
+    }
+    let root = match args.root {
+        Some(p) => p,
+        None => std::env::current_dir().map_err(|e| format!("current directory: {e}"))?,
+    };
+    let run = trace(&TraceRequest {
+        poc: args.poc.ok_or("--poc is required")?,
+        match_test: args.match_test,
+        root,
+        engine: args.engine,
+        image: args.image,
+    })
+    .map_err(|e| e.0)?;
+    match args.format {
+        TraceFormat::Text => print!("{}", trace_text(&run)),
+        TraceFormat::Json => {
+            let json = serde_json::json!({
+                "verdict": run.report.verdict,
+                "tests": run.report.tests,
+                "ignored_settings": run.ignored_settings,
+            });
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&json).map_err(|e| e.to_string())?
+            );
+        }
+    }
+    Ok(match run.report.verdict {
+        Verdict::NothingFound => ExitCode::SUCCESS,
+        Verdict::Found => ExitCode::from(1),
+        Verdict::Incomplete => ExitCode::from(2),
+    })
+}
+
+fn trace_text(run: &verify_fix::container::TraceRun) -> String {
+    use std::fmt::Write as _;
+    use verify_fix::trace::Verdict;
+    let mut out = String::from(match run.report.verdict {
+        Verdict::Found => "trace: FOUND  a cheatcode did the attacker's work\n",
+        Verdict::Incomplete => {
+            "trace: INCOMPLETE  nothing was found, but not everything could be judged\n"
+        }
+        Verdict::NothingFound => {
+            "trace: NOTHING FOUND  in what these tests ran; this is not proof of a fair PoC\n"
+        }
+    });
+    for t in &run.report.tests {
+        let _ = writeln!(out, "\n{} {}", t.suite, t.test);
+        if let Some(why) = &t.not_checked {
+            let _ = writeln!(out, "  not checked: {why}");
+        }
+        for f in &t.findings {
+            let _ = writeln!(out, "  {} in {}: {}", f.rule, f.phase, f.message);
+            let _ = writeln!(out, "    raw: {}", f.raw);
+        }
+        for u in &t.unjudged {
+            let _ = writeln!(out, "  to judge: {u}");
+        }
+        for n in &t.notes {
+            let _ = writeln!(out, "  seen: {n}");
+        }
+    }
+    if !run.ignored_settings.is_empty() {
+        let _ = writeln!(
+            out,
+            "\nfoundry.toml settings that were not used: {}",
+            run.ignored_settings.join(", ")
+        );
+    }
+    out
 }
 
 fn init_claims_cmd(args: InitClaimsArgs) -> Result<ExitCode, String> {

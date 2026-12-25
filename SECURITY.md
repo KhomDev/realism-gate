@@ -6,11 +6,12 @@ is in [docs/threat-model.md](docs/threat-model.md).
 
 | Command | Runs a Solidity compiler or test runner | Runs other programs | Network |
 |---|---|---|---|
-| `check` | no | `git` only, read-only: `rev-parse --show-toplevel` in the working directory on every run (`src/cli.rs:716-718`); `rev-parse`, `ls-tree`, `grep` in `--target` with `--target-commit` (`src/cite.rs:26`, `:47`, `:55`); `rev-parse`, `ls-tree`, `ls-files` and `hash-object --no-filters` in the working directory with `--changed-since` (`src/changed.rs:31`, `:63`, `:81`, `:122`) | none |
+| `check` | no | `git` only, read-only: `rev-parse --show-toplevel` in the working directory on every run (`src/cli.rs:1087`); `rev-parse`, `ls-tree`, `grep` in `--target` with `--target-commit` (`src/cite.rs:26`, `:29`, `:37`); `rev-parse`, `ls-tree`, `ls-files` and `hash-object --no-filters` in the working directory with `--changed-since` (`src/changed.rs:31`, `:37`, `:55`, `:95`) | none |
 | `init-claims` | no | none | none |
 | `explain`, `rules` | no | none | none |
 | `verify-fix` | **yes**: `forge test --json` twice, once on an unpatched copy and once on a patched copy (`src/verify_fix.rs:192`, `:203`) | `git apply` inside the temp copy when `--patch` is used (`src/verify_fix.rs:865`, `:893`); `forge` | forge can reach the network if the PoC or the project asks for it; `FOUNDRY_FFI=false` is set but is not a control (Foundry documents it as an exception to env overrides); there is no network isolation in the tool |
-| MCP `check_poc`, `check_claims` | no | runs the `realism-gate` binary with `check` arguments only (`src/mcp.rs:92`, `:171`; `src/bin/realism-gate-mcp.rs:27`) | none |
+| `trace` | **yes**: `forge test --json -vvvv` once, only inside a container it starts | the container engine (`docker`, or `--engine`): `run`, and `rm -f` on its own container | none in the container (`--network=none`); the image is never pulled |
+| MCP `check_poc`, `check_claims` | no | runs the `realism-gate` binary with `check` arguments only (`src/mcp.rs:288`, `:369`; `src/bin/realism-gate-mcp.rs:62`) | none |
 
 The MCP server does not expose `verify-fix` (`src/mcp.rs:160`, two tools only).
 
@@ -42,7 +43,7 @@ exploitable under `--changed-since` and is fixed; the rest are not. See
 
 `verify-fix` is the one command that runs code from the project under review.
 It refuses to run on the host unless the operator passes `--sandbox` or
-`--allow-host`, or an environment check passes (`src/cli.rs:294-312`). See
+`--allow-host`, or an environment check passes (`src/cli.rs:582-586`). See
 [docs/verify-fix.md](docs/verify-fix.md).
 
 It makes no network calls of its own. CI checks the dependency graph and the
