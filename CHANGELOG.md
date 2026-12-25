@@ -8,6 +8,14 @@ may change in any minor release.
 
 ## [Unreleased]
 
+### Changed (licence)
+
+- **The licence is now MITNC-1.1 (MIT + No Capture) instead of MITNC-1.0.** The
+  exclusion no longer names one company: it covers any AI developer whose conduct
+  meets the test in Section 2 of `LICENSE`. Versions 1.8.0 and 1.8.1 stay
+  MITNC-1.0, and versions up to 1.7.0 stay MIT. The library crates' READMEs still
+  said MIT; they now name the licence.
+
 ### Added
 
 - **`realism-gate trace` runs a PoC once and reports the cheatcodes that did the
