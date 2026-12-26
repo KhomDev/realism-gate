@@ -89,3 +89,33 @@ fn move_fixtures() {
     let report = analyze(&project, None, &Options::default());
     assert!(report.active().next().is_none(), "{:?}", report.findings);
 }
+
+fn attacker_bound_to(address: &str) -> Vec<&'static str> {
+    rules_of(&format!(
+        "module m::t {{ #[test(attacker = {address})] fun t(attacker: &signer) {{ let b = vault::bal(); vault::take(attacker); assert!(vault::bal() < b, 0); }} }}"
+    ))
+}
+
+#[test]
+fn only_the_zero_and_framework_addresses_are_privileged_not_every_address_that_starts_like_them() {
+    let padded_framework = format!("@0x{}1", "0".repeat(63));
+    for privileged in [
+        "@0x1",
+        "@0x0",
+        "@0x01",
+        "@aptos_framework",
+        &padded_framework,
+    ] {
+        assert!(
+            attacker_bound_to(privileged).contains(&"RG01"),
+            "{privileged}"
+        );
+    }
+    for ordinary in ["@0x123", "@0x1337", "@0x0abc", "@0x10", "@0xCAFE"] {
+        let fired = attacker_bound_to(ordinary);
+        assert!(
+            !fired.contains(&"RG01") && !fired.contains(&"RG02"),
+            "{ordinary}: {fired:?}"
+        );
+    }
+}
