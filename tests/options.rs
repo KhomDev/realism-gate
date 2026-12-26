@@ -454,3 +454,40 @@ contract T is Test {{
         );
     }
 }
+
+fn copy_with_line_endings(from: &Path, to: &Path, ending: &str) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let source = entry.unwrap().path();
+        let target = to.join(source.file_name().unwrap());
+        if source.is_dir() {
+            copy_with_line_endings(&source, &target, ending);
+        } else {
+            let text = std::fs::read_to_string(&source).unwrap();
+            let text = text.replace("\r\n", "\n").replace('\n', ending);
+            std::fs::write(target, text).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_crlf_checkout_gives_the_same_report_as_an_lf_checkout() {
+    let report = |name: &str, ending: &str, format: &str| {
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        copy_with_line_endings(&root().join("tests/fixtures"), &dir.join("t"), ending);
+        let out = Command::new(env!("CARGO_BIN_EXE_realism-gate"))
+            .args(["check", "t", "--no-config", "--no-declaration"])
+            .args(["--fail-on", "never", "--format", format])
+            .current_dir(&dir)
+            .output()
+            .expect("binary runs");
+        let _ = std::fs::remove_dir_all(&dir);
+        String::from_utf8(out.stdout).unwrap()
+    };
+    for format in ["json", "sarif"] {
+        let lf = report("line-endings-lf", "\n", format);
+        assert!(lf.contains("RG02"), "{format}: {lf}");
+        assert_eq!(lf, report("line-endings-crlf", "\r\n", format), "{format}");
+    }
+}
