@@ -95,8 +95,10 @@ There is no option to run on the host. Each run gets:
 - no network, no capabilities, no new privileges, a read-only file system, and
   limits on processes (512), memory (4 GB), CPUs (2) and time (10 minutes);
 - none of your environment variables;
-- a copy of the project, read-only. Dotfiles, `node_modules` and symbolic links
-  are not copied;
+- a copy of the project, read-only. Build output and dotfiles are not copied. From
+  `node_modules` only Solidity files, `remappings.txt` and `foundry.toml` are. A
+  symbolic link is copied as the file or folder it points to, unless that is
+  outside the project or a dotfile;
 - one empty directory for the compiler output.
 
 The project's `foundry.toml` is not used. A new one is written with the settings
