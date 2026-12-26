@@ -30,7 +30,7 @@ pub struct Options {
 }
 
 impl Options {
-    fn enabled(&self, rule: &str) -> bool {
+    pub fn enabled(&self, rule: &str) -> bool {
         (self.only.is_empty() || self.only.contains(rule)) && !self.skip.contains(rule)
     }
 

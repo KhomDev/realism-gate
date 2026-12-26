@@ -1,5 +1,5 @@
 use crate::declaration::Declaration;
-use crate::engine::{Options, Report};
+use crate::engine::Options;
 use crate::identity::{Env, key};
 use crate::project::{Project, Suite};
 use crate::rules::Sender;
@@ -72,7 +72,6 @@ pub struct TestFacts {
     pub external_methods: BTreeSet<String>,
     pub value_reads: Vec<String>,
     pub baseline_read: bool,
-    pub findings: BTreeSet<&'static str>,
     pub live_chain: bool,
 }
 
@@ -100,14 +99,6 @@ impl TestFacts {
         self.equality_asserts()
             .into_iter()
             .max_by_key(|a| equality_score(a, claim))
-    }
-
-    pub fn fired(&self, rule: &str) -> bool {
-        self.findings.contains(rule)
-    }
-
-    pub fn fired_any(&self, rules: &[&str]) -> Option<&'static str> {
-        self.findings.iter().find(|r| rules.contains(*r)).copied()
     }
 }
 
@@ -178,7 +169,6 @@ fn measured_locals(trace: &Trace<'_>) -> BTreeMap<String, bool> {
 
 fn one(
     project: &Project,
-    report: &Report,
     declaration: Option<&Declaration>,
     suite: &Suite<'_>,
     base: &trace::SuiteBase<'_>,
@@ -285,17 +275,11 @@ fn one(
         }
     }
     facts.baseline_read = read_before_write;
-    for f in &report.findings {
-        if f.suite == suite_name && f.tests.iter().any(|t| t == &test.name) {
-            facts.findings.insert(f.rule);
-        }
-    }
     facts
 }
 
 pub fn collect(
     project: &Project,
-    report: &Report,
     declaration: Option<&Declaration>,
     opts: &Options,
 ) -> Vec<TestFacts> {
@@ -317,7 +301,7 @@ pub fn collect(
             {
                 continue;
             }
-            out.push(one(project, report, declaration, &suite, &base, test));
+            out.push(one(project, declaration, &suite, &base, test));
         }
     }
     out
@@ -354,20 +338,7 @@ mod tests {
                 function test_control() public { vault.distribute(); assertGt(token.balanceOf(address(this)), 0); }
             }"#,
         )]);
-        let report = crate::engine::Report {
-            summary: Default::default(),
-            declaration: None,
-            config: None,
-            fragment: false,
-            changed_since: None,
-            findings: Vec::new(),
-            skipped_tests: Vec::new(),
-            parse_errors: Vec::new(),
-            ignored_policy: Vec::new(),
-            claims: None,
-            claim_binding: None,
-        };
-        let all = collect(&project, &report, None, &Options::default());
+        let all = collect(&project, None, &Options::default());
         let a = all.iter().find(|f| f.test == "test_a").unwrap();
         assert!(a.senders.contains("alice"));
         assert!(a.measure_asserts().len() == 1, "{:?}", a.asserts);
