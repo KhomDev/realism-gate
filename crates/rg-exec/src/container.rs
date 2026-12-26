@@ -1,9 +1,9 @@
+use crate::project_copy::copy_project;
 use crate::settings::{self, Use};
 use crate::trace::{Artifact, Report, clean, read};
 use crate::{
-    FORGE_STDERR_CAP, FORGE_STDOUT_CAP, TempDirs, VerifyError, copy_of, display_path,
-    forge_command, forge_program, new_temp_dir, read_config, refuse_dotenv, spawn_with_retry,
-    wait_forge,
+    FORGE_STDERR_CAP, FORGE_STDOUT_CAP, TempDirs, VerifyError, display_path, forge_command,
+    forge_program, new_temp_dir, read_config, refuse_dotenv, spawn_with_retry, wait_forge,
 };
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
@@ -51,7 +51,8 @@ fn trace_inner(req: &TraceRequest) -> Result<TraceRun, VerifyError> {
     let (config, ignored) = settings::settings(config.as_ref(), Use::Trace);
 
     let mut temps = TempDirs::default();
-    let project = temps.push(copy_of(&req.root)?);
+    let project = temps.push(new_temp_dir()?);
+    copy_project(&req.root, &project)?;
     refuse_dotenv(&project, "the copied project")?;
     settings::refuse_inline_config(&project, "the copied project", Use::Trace)?;
     let config_path = project.join("foundry.toml");

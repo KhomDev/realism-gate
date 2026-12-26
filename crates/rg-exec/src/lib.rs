@@ -938,6 +938,15 @@ impl Drop for TempDirs {
     }
 }
 
+const NOT_COPIED: [&str; 7] = [
+    "out",
+    "cache",
+    "broadcast",
+    "target",
+    "node_modules",
+    ".git",
+    "artifacts",
+];
 const MAX_COPY_FILES: usize = 50_000;
 const MAX_COPY_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_COPY_DIRS: usize = 50_000;
@@ -963,15 +972,6 @@ fn copy_tree_with_limits(
     max_depth: usize,
 ) -> Result<(), VerifyError> {
     std::fs::create_dir_all(to).map_err(|e| VerifyError(format!("{}: {e}", to.display())))?;
-    let skip = [
-        "out",
-        "cache",
-        "broadcast",
-        "target",
-        "node_modules",
-        ".git",
-        "artifacts",
-    ];
     struct Budget {
         files: usize,
         bytes: u64,
@@ -1044,7 +1044,7 @@ fn copy_tree_with_limits(
     walk(
         from,
         to,
-        &skip,
+        &NOT_COPIED,
         1,
         (max_files, max_bytes, max_dirs, max_depth),
         &mut budget,
