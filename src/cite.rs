@@ -29,15 +29,17 @@ pub fn load(root: &Path, commit: &str) -> Result<Index, String> {
         &["rev-parse", "--verify", &format!("{commit}^{{commit}}")],
     )?;
     let commit = commit.trim().to_string();
-    let listing = git(root, &["ls-tree", "-r", "--name-only", &commit])?;
+    let listing = git(root, &["ls-tree", "-r", "-z", "--name-only", &commit])?;
     let files = listing
-        .lines()
-        .map(|l| l.trim().replace('\\', "/"))
+        .split('\0')
+        .map(|l| l.replace('\\', "/"))
         .filter(|l| !l.is_empty())
         .collect();
     let grep = crate::git::command(root)
         .args([
             "grep",
+            "--no-color",
+            "--no-column",
             "-I",
             "-n",
             "-E",

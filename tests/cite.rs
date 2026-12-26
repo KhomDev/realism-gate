@@ -203,3 +203,20 @@ fn invented_names_are_still_missing_next_to_real_getters() {
     assert!(found.iter().any(|m| m.contains("`Treasury`")), "{found:?}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_path_git_would_quote_and_a_forced_colour_do_not_hide_the_target() {
+    let (dir, rev) = target("quoted", &[("src/Tr\u{e9}sor.sol", TARGET_VAULT)]);
+    git(&dir, &["config", "color.ui", "always"]);
+    git(&dir, &["config", "color.grep", "always"]);
+    let index = cite::load(&dir, &rev).unwrap();
+    assert!(
+        index.files.contains("src/Tr\u{e9}sor.sol"),
+        "{:?}",
+        index.files
+    );
+    assert!(index.contracts.contains_key("Vault"));
+    let poc = "import {Vault} from \"src/Tr\u{e9}sor.sol\";\ncontract T { Vault v; function test_x() public { v.withdraw(1); } }";
+    assert_eq!(missing(index, poc), Vec::<String>::new());
+    let _ = std::fs::remove_dir_all(&dir);
+}
