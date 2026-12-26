@@ -325,6 +325,41 @@ fn changed_since_lists_edited_and_untracked_files_and_skips_deleted_ones() {
 }
 
 #[test]
+fn changed_since_looks_inside_submodules_and_nested_checkouts() {
+    let root = scratch("cwd-nested");
+    let outer = root.join("repo");
+    let _ = repo(&outer);
+    let _ = repo(&outer.join("tracked"));
+    git(&outer, &["add", "tracked"]);
+    git(&outer, &["commit", "-q", "-m", "submodule"]);
+    let listed = || {
+        realism_gate::changed::files("HEAD", &outer)
+            .expect("listing")
+            .into_iter()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(listed(), Vec::<String>::new());
+
+    std::fs::write(
+        outer.join("tracked/test/Poc.t.sol"),
+        format!("{POC}// edit\n"),
+    )
+    .unwrap();
+    assert_eq!(listed(), ["tracked/test/Poc.t.sol"]);
+
+    let _ = repo(&outer.join("untracked"));
+    assert_eq!(
+        listed(),
+        [
+            "tracked/test/Poc.t.sol",
+            "untracked/src/Vault.sol",
+            "untracked/test/Poc.t.sol"
+        ]
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_diff_external_in_the_working_tree_does_not_run_under_changed_since() {
     let root = scratch("cwd-external");
     let repo_dir = root.join("repo");
