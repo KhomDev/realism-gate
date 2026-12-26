@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 pub mod container;
+mod project_copy;
 mod settings;
 pub mod trace;
 

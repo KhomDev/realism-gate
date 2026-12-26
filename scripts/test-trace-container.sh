@@ -63,6 +63,17 @@ grep -q "forge-config: ci" "$work/profiles/test/Honest.t.sol"
 expect "a comment for another profile is accepted" 0 "$work/profiles" test/Honest.t.sol \
   'len(t) == 6 and r["verdict"] == "nothing_found" and r["ignored_settings"] == []'
 
+# The target comes from npm and from a linked file, as real projects have it.
+cp -r "$project" "$work/deps"
+mkdir -p "$work/deps/node_modules/@acme/vault" "$work/deps/lib/vault/src"
+mv "$work/deps/src/Vault.sol" "$work/deps/lib/vault/src/Vault.sol"
+ln -s src/Vault.sol "$work/deps/lib/vault/Vault.sol"
+echo 'import "../../../lib/vault/Vault.sol";' >"$work/deps/node_modules/@acme/vault/Vault.sol"
+sed -i 's|"../src/Vault.sol"|"@acme/vault/Vault.sol"|' "$work/deps/test/"*.sol
+printf 'remappings = ["@acme/=node_modules/@acme/"]\n' >>"$work/deps/foundry.toml"
+expect "npm packages and linked files are used" 0 "$work/deps" test/Honest.t.sol \
+  'len(t) == 6 and r["verdict"] == "nothing_found"'
+
 if [ -n "$(docker ps -aq --filter name=realism-gate-)" ]; then
   echo "FAIL  a container was left behind"
   failed=1
