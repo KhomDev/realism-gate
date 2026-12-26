@@ -74,7 +74,7 @@ Publish the crates in this order; each row depends only on rows above it:
 ## Data embedded in `rg-rules`
 
 `crates/rg-rules/data/measured.json` is the measured-precision table the `rules`
-command prints. It is a byte-for-byte copy of `eval/solana/measured.json`,
-which the evaluation scripts generate. A unit test in `rg-rules` fails when the
-two differ, so regenerating the evaluation table means copying it into
-`crates/rg-rules/data/measured.json` in the same change.
+command prints. Its numbers are those of `eval/solana/measured.json`; it adds the
+`fresh` fields that the severity floor reads. A unit test in `rg-rules` fails when
+the numbers differ, so a change to the evaluation table means the same change in
+`crates/rg-rules/data/measured.json`.
