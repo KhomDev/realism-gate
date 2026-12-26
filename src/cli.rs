@@ -1207,6 +1207,7 @@ fn fs_is_case_insensitive(root: &Path) -> bool {
         return match std::fs::symlink_metadata(ancestor.with_file_name(flipped)) {
             Ok(_) => true,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            // Unknown counts as insensitive: a wrong "outside" would accept the repo's own policy.
             Err(_) => true,
         };
     }

@@ -320,6 +320,7 @@ fn artifacts(out: &Path) -> Result<Vec<Artifact>, VerifyError> {
         for entry in std::fs::read_dir(&dir).map_err(|e| fail(&dir, e))? {
             let entry = entry.map_err(|e| fail(&dir, e))?;
             let path = entry.path();
+            // Written by untrusted code in the container: never follow a link here.
             let meta = std::fs::symlink_metadata(&path).map_err(|e| fail(&path, e))?;
             if meta.is_dir() && depth < 8 && entry.file_name() != "build-info" {
                 dirs.push((path, depth + 1));
@@ -396,6 +397,22 @@ mod tests {
             let e = check(bad).unwrap_err().0;
             assert!(e.contains("test/A.t.sol:2: "), "{e}");
             assert!(e.contains("trace accepts only"), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_comment_is_refused_in_any_file_because_solidity_imports_any_name() {
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["notes.txt", "LICENSE"] {
+            let file = dir.path().join(name);
+            std::fs::write(&file, "/// forge-config: default.ffi = true\n").unwrap();
+            for usage in [Use::Trace, Use::VerifyFix] {
+                let e = settings::refuse_inline_config(dir.path(), "the copied project", usage)
+                    .unwrap_err()
+                    .0;
+                assert!(e.contains(&format!("{name}:1: ")), "{e}");
+            }
+            std::fs::remove_file(&file).unwrap();
         }
     }
 
