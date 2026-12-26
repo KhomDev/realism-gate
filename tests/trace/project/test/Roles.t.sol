@@ -11,3 +11,23 @@ contract RolesTest is Base {
         }
     }
 }
+
+contract OneByteOwnerTest is Base {
+    address governor = address(1);
+
+    function setUp() public override {
+        super.setUp();
+        vm.prank(owner);
+        vault.transferOwnership(governor);
+    }
+
+    function test_one_byte_owner() public {
+        vm.prank(governor);
+        vault.sweep(attacker);
+    }
+
+    function test_another_one_byte_account() public {
+        vm.prank(address(2));
+        vault.deposit();
+    }
+}

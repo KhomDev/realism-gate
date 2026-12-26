@@ -37,7 +37,8 @@ expect "every fake is shown" 1 "$project" test/Fakes.t.sol \
 expect "honest PoCs are clean" 0 "$project" test/Honest.t.sol \
   'len(t) == 6 and r["verdict"] == "nothing_found"'
 expect "owner steps alone are listed, not found" 0 "$project" test/Roles.t.sol \
-  'len(t) == 1 and len(t["test_owner_acts_five_times"]["privileged"]) == 1'
+  'len(t) == 3 and len(t["test_owner_acts_five_times"]["privileged"]) == 1
+   and t["test_one_byte_owner"]["privileged"]'
 expect "a failed, skipped or mocked test is not clean" 2 "$project" test/NotClean.t.sol \
   'len(t) == 4 and r["verdict"] == "incomplete"'
 expect "a target in the PoC file is judged" 1 "$project" test/Single.t.sol \
