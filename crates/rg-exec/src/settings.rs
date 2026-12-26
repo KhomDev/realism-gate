@@ -142,6 +142,14 @@ pub(crate) fn settings(config: Option<&Value>, usage: Use) -> (String, BTreeSet<
     (out, ignored)
 }
 
+pub(crate) fn with_optimizer(written: &str) -> Option<String> {
+    const HEADER: &str = "[profile.default]\n";
+    let config: Value = toml::from_str(written).ok()?;
+    let profile = config.get("profile")?.get("default")?;
+    let chosen = profile.get("optimizer").is_some() || profile.get("optimizer_runs").is_some();
+    (!chosen).then(|| written.replacen(HEADER, &format!("{HEADER}optimizer = true\n"), 1))
+}
+
 fn ignore(key: &str, prefix: &str, ignored: &mut BTreeSet<String>) {
     if !SILENT.contains(&key) {
         ignored.insert(format!("{prefix}{key}"));
@@ -395,6 +403,29 @@ mod tests {
         let (config, ignored) = written(text);
         assert_eq!(config, toml::from_str::<Value>(text).unwrap());
         assert_eq!(ignored, [""; 0]);
+    }
+
+    #[test]
+    fn the_optimizer_is_only_added_to_a_default_profile_that_leaves_it_open() {
+        let added = |config: &str| {
+            let config: Value = toml::from_str(config).unwrap();
+            let text = with_optimizer(&settings(Some(&config), Use::Trace).0)?;
+            Some(toml::from_str::<Value>(&text).unwrap())
+        };
+        let expected = |text: &str| Some(toml::from_str::<Value>(text).unwrap());
+        assert_eq!(
+            added("[profile.ci]\noptimizer = false\n[profile.default.fuzz]\nruns = 5"),
+            expected(
+                "[profile.ci]\noptimizer = false\n[profile.default]\noptimizer = true\n[profile.default.fuzz]\nruns = 5"
+            )
+        );
+        assert_eq!(
+            added("[fuzz]\nruns = 5"),
+            expected("[profile.default]\noptimizer = true\n[fuzz]\nruns = 5")
+        );
+        for chosen in ["optimizer = false", "optimizer = true", "optimizerRuns = 1"] {
+            assert_eq!(added(&format!("[profile.default]\n{chosen}")), None);
+        }
     }
 
     #[test]

@@ -457,6 +457,7 @@ fn trace_cmd(args: TraceArgs) -> Result<ExitCode, String> {
             let json = serde_json::json!({
                 "verdict": run.report.verdict,
                 "tests": run.report.tests,
+                "optimizer_turned_on": run.optimizer_turned_on,
                 "ignored_settings": run.ignored_settings,
             });
             println!(
@@ -499,6 +500,11 @@ fn trace_text(run: &verify_fix::container::TraceRun) -> String {
         for n in &t.notes {
             let _ = writeln!(out, "  seen: {n}");
         }
+    }
+    if run.optimizer_turned_on {
+        out.push_str(
+            "\nthe optimizer was turned on: the project does not set it and does not compile without it (stack too deep)\n",
+        );
     }
     if !run.ignored_settings.is_empty() {
         let _ = writeln!(
