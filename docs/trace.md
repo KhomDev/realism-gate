@@ -62,6 +62,8 @@ shows who acted. It cannot show whether that account would have done so without
 the attacker, so check each one yourself. **A PoC that only works because it acts
 as the owner is therefore `NOTHING FOUND`, with the step listed.** Repeated calls
 to the same function by the same account are listed once, with the first raw call.
+An account below 256, such as `address(1)`, counts only where the signature of the
+function `setUp` called has an address.
 
 RG02 used to make the verdict `FOUND`. On 47 real PoCs from accepted findings it
 raised 46 of the 47 distinct findings: 45 were wrong and 1 was unclear. One AI
