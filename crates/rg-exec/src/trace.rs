@@ -612,7 +612,14 @@ impl<'a> Run<'a> {
         self.artifacts
             .iter()
             .filter(|a| data.starts_with(&a.creation))
-            .max_by_key(|a| (a.creation.len(), !self.is_test_file(&a.source)))
+            .max_by_key(|a| {
+                let first_by_name = std::cmp::Reverse((&a.source, &a.name));
+                (
+                    a.creation.len(),
+                    !self.is_test_file(&a.source),
+                    first_by_name,
+                )
+            })
     }
 
     fn is_test_file(&self, source: &str) -> bool {
@@ -664,8 +671,14 @@ impl<'a> Run<'a> {
             .get(&call.to)
             .and_then(|c| c.artifact)
             .and_then(|a| a.methods.get(&selector));
-        own.or_else(|| self.artifacts.iter().find_map(|a| a.methods.get(&selector)))
-            .cloned()
+        let first_by_name = || {
+            self.artifacts
+                .iter()
+                .filter_map(|a| Some((&a.source, &a.name, a.methods.get(&selector)?)))
+                .min()
+                .map(|(_, _, method)| method)
+        };
+        own.or_else(first_by_name).cloned()
     }
 
     fn judge(&mut self, phase: Phase, calls: &[(Call, bool)]) {

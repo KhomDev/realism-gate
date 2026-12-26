@@ -1,15 +1,42 @@
 use realism_gate::verify_fix::trace::{Artifact, Report, TestReport, Verdict, read};
 use std::path::Path;
 
-fn recorded(poc: &str) -> Report {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/trace/forge-1.5.1");
-    let artifacts: Vec<Artifact> = std::fs::read_dir(dir.join("out"))
+fn recorded_artifacts() -> Vec<Artifact> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/trace/forge-1.5.1/out");
+    std::fs::read_dir(dir)
         .unwrap()
         .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
         .map(|text| Artifact::from_json(&text).expect("a recorded artifact"))
-        .collect();
+        .collect()
+}
+
+fn recorded_with(poc: &str, artifacts: &[Artifact]) -> Report {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/trace/forge-1.5.1");
     let json = std::fs::read_to_string(dir.join(format!("{poc}.json"))).unwrap();
-    read(&json, &artifacts, &format!("test/{poc}.t.sol")).unwrap()
+    read(&json, artifacts, &format!("test/{poc}.t.sol")).unwrap()
+}
+
+fn recorded(poc: &str) -> Report {
+    recorded_with(poc, &recorded_artifacts())
+}
+
+#[test]
+fn the_order_the_file_system_lists_artifacts_in_does_not_change_the_report() {
+    let mut artifacts = recorded_artifacts();
+    let copies: Vec<Artifact> = artifacts
+        .iter()
+        .filter(|a| a.source.starts_with("src/"))
+        .map(|a| Artifact {
+            name: format!("{}Copy", a.name),
+            source: format!("src/copy/{}.sol", a.name),
+            ..a.clone()
+        })
+        .collect();
+    assert!(!copies.is_empty());
+    artifacts.extend(copies);
+    let listed = format!("{:?}", recorded_with("Fakes", &artifacts));
+    artifacts.reverse();
+    assert_eq!(listed, format!("{:?}", recorded_with("Fakes", &artifacts)));
 }
 
 fn test<'a>(report: &'a Report, name: &str) -> &'a TestReport {
