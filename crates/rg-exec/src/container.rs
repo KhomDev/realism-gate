@@ -1,9 +1,9 @@
+use crate::project_copy::copy_project;
 use crate::settings::{self, Use};
 use crate::trace::{Artifact, Report, clean, read};
 use crate::{
-    FORGE_STDERR_CAP, FORGE_STDOUT_CAP, TempDirs, VerifyError, copy_of, display_path,
-    forge_command, forge_program, new_temp_dir, read_config, refuse_dotenv, spawn_with_retry,
-    wait_forge,
+    FORGE_STDERR_CAP, FORGE_STDOUT_CAP, TempDirs, VerifyError, display_path, forge_command,
+    forge_program, new_temp_dir, read_config, refuse_dotenv, spawn_with_retry, wait_forge,
 };
 use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
@@ -41,6 +41,7 @@ pub struct TraceRequest {
 #[derive(Debug, Clone)]
 pub struct TraceRun {
     pub report: Report,
+    pub optimizer_turned_on: bool,
     pub ignored_settings: Vec<String>,
 }
 
@@ -59,26 +60,34 @@ fn trace_inner(req: &TraceRequest) -> Result<TraceRun, VerifyError> {
     let (config, ignored) = settings::settings(config.as_ref(), Use::Trace);
 
     let mut temps = TempDirs::default();
-    let project = temps.push(copy_of(&req.root)?);
+    let project = temps.push(new_temp_dir()?);
+    copy_project(&req.root, &project)?;
     refuse_dotenv(&project, "the copied project")?;
     settings::refuse_inline_config(&project, "the copied project", Use::Trace)?;
     let config_path = project.join("foundry.toml");
-    std::fs::write(&config_path, config)
-        .map_err(|e| VerifyError(format!("{}: {e}", display_path(&config_path))))?;
+    let write_config = |config: &str| {
+        std::fs::write(&config_path, config)
+            .map_err(|e| VerifyError(format!("{}: {e}", display_path(&config_path))))
+    };
+    write_config(&config)?;
     let out = temps.push(new_temp_dir()?);
-
     let unique = out.file_name().unwrap_or_default().to_string_lossy();
     check_version(&engine, &req.image, &format!("{unique}-version"))?;
-    let name = format!("{unique}-run");
-    let mut cmd = forge_command(&engine);
-    cmd.args(run_args(&name, &project, &out, &req.image, user_of(&out))?);
-    cmd.args(forge_args(&poc, req.match_test.as_deref()));
-    let output = run_named(&mut cmd, &engine, &name, RUN_SECONDS + GRACE_SECONDS)?;
-    if output.status.code() == Some(124) {
-        return Err(VerifyError(format!(
-            "forge did not finish within {RUN_SECONDS} seconds; it was stopped and there is no result"
-        )));
-    }
+
+    let first = run_poc(&engine, req, &project, &out, &poc)?;
+    // Forge turned the optimizer on by default before 1.0, and code written
+    // then may not compile without it.
+    let retry = settings::with_optimizer(&config).filter(|_| is_stack_too_deep(&first));
+    let optimizer_turned_on = retry.is_some();
+    let (out, output) = match retry {
+        None => (out, first),
+        Some(config) => {
+            write_config(&config)?;
+            let out = temps.push(new_temp_dir()?);
+            let second = run_poc(&engine, req, &project, &out, &poc)?;
+            (out, second)
+        }
+    };
     let stdout = String::from_utf8_lossy(&output.stdout);
     let artifacts = artifacts(&out)?;
     let report = read(&stdout, &artifacts, &poc).map_err(|reason| {
@@ -90,8 +99,40 @@ fn trace_inner(req: &TraceRequest) -> Result<TraceRun, VerifyError> {
     })?;
     Ok(TraceRun {
         report,
+        optimizer_turned_on,
         ignored_settings: ignored.iter().map(|key| clean(key)).collect(),
     })
+}
+
+fn is_stack_too_deep(output: &crate::ForgeOutput) -> bool {
+    let text = [&output.stdout[..], &output.stderr[..]].concat();
+    let text = String::from_utf8_lossy(&text).to_ascii_lowercase();
+    !output.status.success()
+        && text.contains("compiler run failed")
+        && text.contains("stack too deep")
+}
+
+fn run_poc(
+    engine: &Path,
+    req: &TraceRequest,
+    project: &Path,
+    out: &Path,
+    poc: &str,
+) -> Result<crate::ForgeOutput, VerifyError> {
+    let name = format!(
+        "{}-run",
+        out.file_name().unwrap_or_default().to_string_lossy()
+    );
+    let mut cmd = forge_command(engine);
+    cmd.args(run_args(&name, project, out, &req.image, user_of(out))?);
+    cmd.args(forge_args(poc, req.match_test.as_deref()));
+    let output = run_named(&mut cmd, engine, &name, RUN_SECONDS + GRACE_SECONDS)?;
+    if output.status.code() == Some(124) {
+        return Err(VerifyError(format!(
+            "forge did not finish within {RUN_SECONDS} seconds; it was stopped and there is no result"
+        )));
+    }
+    Ok(output)
 }
 
 fn run_args(
@@ -272,8 +313,9 @@ fn said(stdout: &str, stderr: &[u8]) -> String {
 }
 
 fn hint(stdout: &str, stderr: &[u8]) -> &'static str {
-    let text = format!("{stdout}{}", String::from_utf8_lossy(stderr)).to_ascii_lowercase();
-    if text.contains("solc") && (text.contains("offline") || text.contains("install")) {
+    let stderr = String::from_utf8_lossy(stderr);
+    let says = |text: &str| stdout.contains(text) || stderr.contains(text);
+    if says("No solc version installed") || says("can't install missing solc") {
         "\nThe image may lack this project's compiler. Rebuild it with --build-arg SOLC=\"<version>\"; \
          see docs/trace.md."
     } else {
@@ -380,6 +422,33 @@ mod tests {
                 "rpc_endpoints"
             ]
         );
+    }
+
+    #[test]
+    fn only_a_missing_compiler_is_called_a_missing_compiler() {
+        for (output, missing) in [
+            (
+                "Error: Encountered invalid solc version in test/A.t.sol: No solc version \
+                 installed that matches the version requirement: =0.8.2",
+                true,
+            ),
+            (
+                "Error: can't install missing solc 0.8.2 in offline mode",
+                true,
+            ),
+            (
+                "ERROR foundry_compilers_artifacts_solc::sources: \
+                 error=\"/project/lib/installer/Offline.sol\": No such file or directory",
+                false,
+            ),
+            (
+                "Error (6275): Source \"@openzeppelin/contracts/install/Solc.sol\" not found",
+                false,
+            ),
+        ] {
+            assert_eq!(!hint("", output.as_bytes()).is_empty(), missing, "{output}");
+            assert_eq!(!hint(output, b"").is_empty(), missing, "{output}");
+        }
     }
 
     #[test]

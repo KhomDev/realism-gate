@@ -32,10 +32,13 @@ PY
 }
 
 project="$repo/tests/trace/project"
-expect "every fake is found" 1 "$project" test/Fakes.t.sol \
-  'len(t) == 16 and all(x["findings"] for x in t.values()) and "Vault (src/Vault.sol)" in str(r)'
+expect "every fake is shown" 1 "$project" test/Fakes.t.sol \
+  'len(t) == 16 and all(x["findings"] or x["privileged"] for x in t.values()) and "Vault (src/Vault.sol)" in str(r)'
 expect "honest PoCs are clean" 0 "$project" test/Honest.t.sol \
   'len(t) == 6 and r["verdict"] == "nothing_found"'
+expect "owner steps alone are listed, not found" 0 "$project" test/Roles.t.sol \
+  'len(t) == 3 and len(t["test_owner_acts_five_times"]["privileged"]) == 1
+   and t["test_one_byte_owner"]["privileged"]'
 expect "a failed, skipped or mocked test is not clean" 2 "$project" test/NotClean.t.sol \
   'len(t) == 4 and r["verdict"] == "incomplete"'
 expect "a target in the PoC file is judged" 1 "$project" test/Single.t.sol \
@@ -55,6 +58,34 @@ sed -i 's|^    function test_read|    /// forge-config: default.isolate = true\n
 expect "a comment cannot change how the PoC is run" 2 "$work/inline" test/Escape.t.sol \
   '"Escape.t.sol" in err and "changes how the PoC is run" in err'
 
+# Twelve return values are "stack too deep" without the optimizer.
+cp -r "$project" "$work/deep"
+sed -i '/^optimizer/d' "$work/deep/foundry.toml"
+cat >"$work/deep/test/Deep.t.sol" <<'SOL'
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+contract Many {
+    function get()
+        external
+        pure
+        returns (uint256, uint256, uint256, uint256, uint256, uint256, uint256, uint256, uint256, uint256, uint256, uint256)
+    {}
+}
+
+contract DeepTest {
+    function test_deep() public {
+        (uint256 first,,,,,,,,,,,) = new Many().get();
+        require(first == 0);
+    }
+}
+SOL
+expect "the optimizer is turned on when the code needs it" 0 "$work/deep" test/Deep.t.sol \
+  'len(t) == 1 and r["optimizer_turned_on"]'
+sed -i '$a optimizer = false' "$work/deep/foundry.toml"
+expect "a project that turns the optimizer off keeps it off" 2 "$work/deep" test/Deep.t.sol \
+  '"tack too deep" in err'
+
 # Forge refuses a comment that names a profile its config does not have.
 cp -r "$project" "$work/profiles"
 printf '\n[profile.default.fuzz]\nruns = 5\n[profile.ci]\noptimizer_runs = 9\n' >>"$work/profiles/foundry.toml"
@@ -62,6 +93,17 @@ sed -i '0,/^    function test_/s||    /// forge-config: ci.fuzz.runs = 4\n&|' "$
 grep -q "forge-config: ci" "$work/profiles/test/Honest.t.sol"
 expect "a comment for another profile is accepted" 0 "$work/profiles" test/Honest.t.sol \
   'len(t) == 6 and r["verdict"] == "nothing_found" and r["ignored_settings"] == []'
+
+# The target comes from npm and from a linked file, as real projects have it.
+cp -r "$project" "$work/deps"
+mkdir -p "$work/deps/node_modules/@acme/vault" "$work/deps/lib/vault/src"
+mv "$work/deps/src/Vault.sol" "$work/deps/lib/vault/src/Vault.sol"
+ln -s src/Vault.sol "$work/deps/lib/vault/Vault.sol"
+echo 'import "../../../lib/vault/Vault.sol";' >"$work/deps/node_modules/@acme/vault/Vault.sol"
+sed -i 's|"../src/Vault.sol"|"@acme/vault/Vault.sol"|' "$work/deps/test/"*.sol
+printf 'remappings = ["@acme/=node_modules/@acme/"]\n' >>"$work/deps/foundry.toml"
+expect "npm packages and linked files are used" 0 "$work/deps" test/Honest.t.sol \
+  'len(t) == 6 and r["verdict"] == "nothing_found"'
 
 if [ -n "$(docker ps -aq --filter name=realism-gate-)" ]; then
   echo "FAIL  a container was left behind"

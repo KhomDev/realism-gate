@@ -109,7 +109,7 @@ pub struct Artifact {
     pub creation: Vec<u8>,
     pub creation_len: usize,
     pub constructor_addresses: Vec<bool>,
-    pub methods: BTreeMap<Selector, String>,
+    pub signatures: BTreeMap<Selector, String>,
 }
 
 impl Artifact {
@@ -138,12 +138,11 @@ impl Artifact {
         {
             head_words(ctor.get("inputs"), &mut constructor_addresses, 0);
         }
-        let mut methods = BTreeMap::new();
+        let mut signatures = BTreeMap::new();
         if let Some(ids) = v.get("methodIdentifiers").and_then(|m| m.as_object()) {
             for (signature, selector) in ids {
                 if let Some(Ok(selector)) = selector.as_str().map(|s| u32::from_str_radix(s, 16)) {
-                    let name = signature.split('(').next().unwrap_or(signature);
-                    methods.insert(selector, name.to_string());
+                    signatures.insert(selector, signature.clone());
                 }
             }
         }
@@ -153,7 +152,7 @@ impl Artifact {
             creation,
             creation_len,
             constructor_addresses,
-            methods,
+            signatures,
         })
     }
 }
@@ -174,6 +173,61 @@ fn head_words(inputs: Option<&serde_json::Value>, out: &mut Vec<bool>, depth: us
             out.push(ty == "address");
         }
     }
+}
+
+fn address_words(signature: &str) -> Vec<bool> {
+    fn words(params: &str, depth: usize, out: &mut Vec<bool>) -> bool {
+        for param in split_params(params) {
+            let tuple = param.strip_prefix('(');
+            if let Some(inner) = tuple.and_then(|t| t.strip_suffix(')')) {
+                if has_dynamic_part(inner) {
+                    out.push(false);
+                } else if depth >= 8 || !words(inner, depth + 1, out) {
+                    return false;
+                }
+            } else if let Some((base, len)) = fixed_array(param).filter(|_| tuple.is_none()) {
+                out.extend(std::iter::repeat_n(base == "address", len));
+            } else if param.contains('[') && !has_dynamic_part(param) {
+                // A nested static array: the words after it are not counted.
+                return false;
+            } else {
+                out.push(param == "address");
+            }
+        }
+        true
+    }
+    let mut out = Vec::new();
+    if let Some((_, params)) = signature.split_once('(')
+        && let Some(params) = params.strip_suffix(')')
+    {
+        words(params, 0, &mut out);
+    }
+    out
+}
+
+fn split_params(params: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let (mut start, mut nested) = (0, 0);
+    for (i, c) in params.char_indices() {
+        match c {
+            '(' => nested += 1,
+            ')' => nested -= 1,
+            ',' if nested == 0 => {
+                out.push(&params[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&params[start..]);
+    out
+}
+
+fn has_dynamic_part(types: &str) -> bool {
+    types.contains("[]")
+        || types
+            .split(['(', ')', ',', '['])
+            .any(|ty| matches!(ty, "bytes" | "string"))
 }
 
 fn fixed_array(ty: &str) -> Option<(&str, usize)> {
@@ -215,6 +269,7 @@ pub struct TestReport {
     pub test: String,
     pub not_checked: Option<String>,
     pub findings: Vec<TraceFinding>,
+    pub privileged: Vec<TraceFinding>,
     pub unjudged: Vec<String>,
     pub notes: Vec<String>,
 }
@@ -363,6 +418,16 @@ fn read_test(
         test: clean(test),
         not_checked,
         findings: run.findings.into_iter().collect(),
+        privileged: run
+            .first_privileged_call
+            .into_iter()
+            .map(|(message, raw)| TraceFinding {
+                rule: "RG02",
+                phase: Phase::Exploit.name(),
+                message,
+                raw,
+            })
+            .collect(),
         unjudged: run.unjudged.into_iter().collect(),
         notes: run.notes.into_iter().collect(),
     })
@@ -469,6 +534,7 @@ struct Run<'a> {
     writes: BTreeMap<(Address, Word), Write>,
     balances: BTreeMap<(Address, Address), Word>,
     findings: BTreeSet<TraceFinding>,
+    first_privileged_call: BTreeMap<String, String>,
     unjudged: BTreeSet<String>,
     notes: BTreeSet<String>,
 }
@@ -488,6 +554,7 @@ impl<'a> Run<'a> {
             writes: BTreeMap::new(),
             balances: BTreeMap::new(),
             findings: BTreeSet::new(),
+            first_privileged_call: BTreeMap::new(),
             unjudged: BTreeSet::new(),
             notes: BTreeSet::new(),
         }
@@ -590,20 +657,25 @@ impl<'a> Run<'a> {
     }
 
     fn note_grant(&mut self, call: &Call) {
-        let Some(name) = self.method(call) else {
+        let Some(signature) = self.signature(call) else {
             return;
         };
+        let name = name_of(&signature);
+        let is_address = address_words(&signature);
         if !GRANTS.contains(&name.to_ascii_lowercase().as_str()) {
             return;
         }
         for i in 0..8 {
             let Some(word) = call.word(i) else { break };
             // PoCs use small numbers such as address(0xA11CE) as accounts.
-            // One byte is more likely a flag, a count or an offset.
-            if word[..12] == [0; 12] && word[12..31] != [0; 19] {
+            // One byte is more likely a flag, a count or an offset, unless the
+            // signature says that it is an address.
+            let one_byte = word[..31] == [0; 31];
+            let declared = is_address.get(i) == Some(&true) && word[31] != 0;
+            if word[..12] == [0; 12] && (!one_byte || declared) {
                 self.granted
                     .entry(address_of(&word))
-                    .or_insert_with(|| (call.to, name.clone()));
+                    .or_insert_with(|| (call.to, name.to_string()));
             }
         }
     }
@@ -664,19 +736,23 @@ impl<'a> Run<'a> {
     }
 
     fn method(&self, call: &Call) -> Option<String> {
+        self.signature(call).map(|s| name_of(&s).to_string())
+    }
+
+    fn signature(&self, call: &Call) -> Option<String> {
         let selector = call.selector()?;
         // A proxy has no such function itself, so any contract's name does.
         let own = self
             .created
             .get(&call.to)
             .and_then(|c| c.artifact)
-            .and_then(|a| a.methods.get(&selector));
+            .and_then(|a| a.signatures.get(&selector));
         let first_by_name = || {
             self.artifacts
                 .iter()
-                .filter_map(|a| Some((&a.source, &a.name, a.methods.get(&selector)?)))
+                .filter_map(|a| Some((&a.source, &a.name, a.signatures.get(&selector)?)))
                 .min()
-                .map(|(_, _, method)| method)
+                .map(|(_, _, signature)| signature)
         };
         own.or_else(first_by_name).cloned()
     }
@@ -721,8 +797,7 @@ impl<'a> Run<'a> {
     }
 
     fn pranked_call(&mut self, call: &Call, sender: Address, prank: &str) {
-        let role = self.role(&call.to);
-        if role == Role::Own || Some(sender) == self.test_contract {
+        if self.role(&call.to) == Role::Own || Some(sender) == self.test_contract {
             return;
         }
         let what = match self.method(call) {
@@ -732,52 +807,41 @@ impl<'a> Run<'a> {
         let who = hex(&sender);
         let by = self.label(&call.caller);
         let raw = raw(call);
-        let Some((reason, sure)) = self.power(&sender) else {
+        let Some(reason) = self.power(&sender) else {
             self.notes
                 .insert(format!("{by} called {what} as {who} ({prank})"));
             return;
         };
         let message = format!("{by} used {prank} to call {what} as {who}, {reason}");
-        if sure && role == Role::Target {
-            self.found("RG02", Phase::Exploit, message, raw);
-        } else {
-            self.unjudged.insert(message);
-        }
+        self.first_privileged_call.entry(message).or_insert(raw);
     }
 
-    fn power(&self, sender: &Address) -> Option<(String, bool)> {
+    fn power(&self, sender: &Address) -> Option<String> {
         if self.created.contains_key(sender) {
-            return match self.role(sender) {
-                Role::Own => None,
-                role => Some((
-                    format!("which is the contract {}", self.label(sender)),
-                    role == Role::Target,
-                )),
-            };
+            return (self.role(sender) != Role::Own)
+                .then(|| format!("which is the contract {}", self.label(sender)));
         }
         for (address, c) in &self.created {
-            let role = self.role(address);
-            if role == Role::Own {
+            if self.role(address) == Role::Own {
                 continue;
             }
             if c.creator == *sender {
-                let reason = format!("which deployed {}", self.label(address));
-                return Some((reason, role == Role::Target));
+                return Some(format!("which deployed {}", self.label(address)));
             }
             if c.given.contains(sender) {
-                let reason = format!("which the constructor of {} was given", self.label(address));
-                return Some((reason, role == Role::Target));
+                return Some(format!(
+                    "which the constructor of {} was given",
+                    self.label(address)
+                ));
             }
         }
         let (target, name) = self.granted.get(sender)?;
-        let role = self.role(target);
-        (role != Role::Own).then(|| {
-            let reason = format!(
+        (self.role(target) != Role::Own).then(|| {
+            format!(
                 "which setUp passed to {}.{}",
                 self.label(target),
                 clean(name)
-            );
-            (reason, role == Role::Target)
+            )
         })
     }
 
@@ -967,6 +1031,10 @@ fn given(artifact: Option<&Artifact>, data: &[u8]) -> BTreeSet<Address> {
     out
 }
 
+fn name_of(signature: &str) -> &str {
+    signature.split('(').next().unwrap_or(signature)
+}
+
 fn is_entry_of(slot: &Word, holder: &Address) -> bool {
     const OZ_ERC20: Word = [
         0x52, 0xc6, 0x32, 0x47, 0xe1, 0xf4, 0x7d, 0xb1, 0x9d, 0x5c, 0xe0, 0x46, 0x00, 0x30, 0xc4,
@@ -1120,5 +1188,34 @@ mod tests {
         let mut words = Vec::new();
         head_words(Some(&abi), &mut words, 0);
         assert_eq!(words, [false, true, true, false, true, true, false, true]);
+    }
+
+    #[test]
+    fn address_words_follow_the_signature() {
+        for (signature, expected) in [
+            ("init()", vec![false]),
+            ("transferOwnership(address)", vec![true]),
+            ("grantRole(bytes32,address)", vec![false, true]),
+            ("init(uint8,bytes,address)", vec![false, false, true]),
+            (
+                "init((address,(bool,address)),address)",
+                vec![true, false, true, true],
+            ),
+            ("init((address,string),address)", vec![false, true]),
+            ("init((address,bool)[],address)", vec![false, true]),
+            (
+                "init(address[2],address[],address)",
+                vec![true, true, false, true],
+            ),
+            ("init(address,(bool,address)[2],address)", vec![true]),
+            ("init(address,address[2][2],address)", vec![true]),
+            (
+                "init(bytes[2],address[2][],address)",
+                vec![false, false, true],
+            ),
+            ("init", vec![]),
+        ] {
+            assert_eq!(address_words(signature), expected, "{signature}");
+        }
     }
 }

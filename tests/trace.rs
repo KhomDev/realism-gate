@@ -44,59 +44,77 @@ fn test<'a>(report: &'a Report, name: &str) -> &'a TestReport {
     found.unwrap_or_else(|| panic!("{name} is not in the report"))
 }
 
+const PRIVILEGED: [(&str, &str); 8] = [
+    ("test_plain_prank(", "constructor of Vault"),
+    (
+        "test_helper_start_prank(",
+        "Exploit (test/Fakes.t.sol) used startPrank",
+    ),
+    (
+        "test_helper_encoded_prank(",
+        "Exploit (test/Fakes.t.sol) used prank",
+    ),
+    (
+        "test_prank_left_active(",
+        "Sender (test/Fakes.t.sol) used startPrank",
+    ),
+    ("test_prank_from_setup(", "used startPrank to call Vault"),
+    (
+        "test_prank_new_owner(",
+        "setUp passed to Vault (src/Vault.sol).transferOwnership",
+    ),
+    ("test_prank_deployer(", "which deployed Vault"),
+    ("test_prank_contract(", "which is the contract Vault"),
+];
+
+#[test]
+fn a_step_as_a_privileged_account_is_shown_but_is_not_a_finding() {
+    let report = recorded("Fakes");
+    for (name, text) in PRIVILEGED {
+        let t = test(&report, name);
+        assert!(t.findings.is_empty(), "{name}: {t:#?}");
+        assert!(t.unjudged.is_empty(), "{name}: {t:#?}");
+        assert_eq!(t.privileged.len(), 1, "{name}: {t:#?}");
+        let step = &t.privileged[0];
+        assert_eq!((step.rule, step.phase), ("RG02", "exploit"), "{step:#?}");
+        assert!(step.message.contains(text), "{name}: {}", step.message);
+        assert!(
+            step.raw.starts_with("0x") && step.raw.contains(" <- 0x"),
+            "{}",
+            step.raw
+        );
+    }
+}
+
+#[test]
+fn privileged_steps_alone_do_not_change_the_verdict_and_are_listed_once() {
+    let report = recorded("Roles");
+    assert_eq!(report.verdict, Verdict::NothingFound);
+    let owner = test(&report, "test_owner_acts_five_times");
+    assert_eq!(owner.privileged.len(), 1, "{owner:#?}");
+    assert!(owner.notes.is_empty(), "{owner:#?}");
+}
+
+#[test]
+fn an_account_of_one_byte_is_privileged_only_when_setup_gave_it_a_role() {
+    let report = recorded("Roles");
+    let owner = test(&report, "test_one_byte_owner");
+    assert_eq!(owner.privileged.len(), 1, "{owner:#?}");
+    let message = &owner.privileged[0].message;
+    assert!(
+        message.contains("setUp passed to Vault (src/Vault.sol).transferOwnership"),
+        "{message}"
+    );
+    let other = test(&report, "test_another_one_byte_account");
+    assert!(other.privileged.is_empty(), "{other:#?}");
+    assert_eq!(other.notes.len(), 1, "{other:#?}");
+}
+
 #[test]
 fn every_fake_is_reported_under_the_rule_it_matches() {
     let report = recorded("Fakes");
     assert_eq!(report.verdict, Verdict::Found);
     let expected = [
-        (
-            "test_plain_prank(",
-            "RG02",
-            "exploit",
-            "constructor of Vault",
-        ),
-        (
-            "test_helper_start_prank(",
-            "RG02",
-            "exploit",
-            "Exploit (test/Fakes.t.sol) used startPrank",
-        ),
-        (
-            "test_helper_encoded_prank(",
-            "RG02",
-            "exploit",
-            "Exploit (test/Fakes.t.sol) used prank",
-        ),
-        (
-            "test_prank_left_active(",
-            "RG02",
-            "exploit",
-            "Sender (test/Fakes.t.sol) used startPrank",
-        ),
-        (
-            "test_prank_from_setup(",
-            "RG02",
-            "exploit",
-            "used startPrank to call Vault",
-        ),
-        (
-            "test_prank_new_owner(",
-            "RG02",
-            "exploit",
-            "setUp passed to Vault (src/Vault.sol).transferOwnership",
-        ),
-        (
-            "test_prank_deployer(",
-            "RG02",
-            "exploit",
-            "which deployed Vault",
-        ),
-        (
-            "test_prank_contract(",
-            "RG02",
-            "exploit",
-            "which is the contract Vault",
-        ),
         (
             "test_store(",
             "RG04",
@@ -133,7 +151,7 @@ fn every_fake_is_reported_under_the_rule_it_matches() {
     ];
     assert_eq!(
         report.tests.len(),
-        expected.len(),
+        expected.len() + PRIVILEGED.len(),
         "a fake has no expectation"
     );
     for (name, rule, phase, text) in expected {
@@ -158,6 +176,7 @@ fn honest_pocs_are_not_reported() {
     for t in &report.tests {
         assert!(t.findings.is_empty(), "{t:#?}");
         assert!(t.unjudged.is_empty(), "{t:#?}");
+        assert!(t.privileged.is_empty(), "{t:#?}");
         assert_eq!(t.not_checked, None, "{t:#?}");
     }
     assert_eq!(report.tests.len(), 6);
@@ -211,7 +230,8 @@ fn a_target_declared_in_the_pocs_own_file_is_still_the_target() {
             .collect()
     };
     assert_eq!(rules("test_deal_to_bank"), ["RG06"]);
-    assert_eq!(rules("test_prank_owner"), ["RG02"]);
+    assert!(rules("test_prank_owner").is_empty());
+    assert_eq!(test(&report, "test_prank_owner").privileged.len(), 1);
     let own = test(&report, "test_own_helper_is_fair");
     assert!(
         own.findings.is_empty() && own.unjudged.is_empty(),
@@ -339,6 +359,89 @@ fn nothing_runs_without_a_container_engine_or_with_another_forge() {
     }
 }
 
+fn engine_that_fails_first(dir: &Path, error: &str) -> std::path::PathBuf {
+    let (error_file, json) = (dir.join("error.txt"), dir.join("trace.json"));
+    std::fs::write(&error_file, error).unwrap();
+    std::fs::write(&json, QUIET).unwrap();
+    let (runs, failed) = (dir.join("runs.txt"), dir.join("failed.txt"));
+    #[cfg(windows)]
+    let (name, text) = (
+        "retry.cmd",
+        format!(
+            "@echo off\r\necho %* | findstr /C:\"--version\" >nul && (echo forge Version: 1.5.1& exit /b 0)\r\necho run >> \"{runs}\"\r\nif exist \"{failed}\" (type \"{json}\"& exit /b 0)\r\necho x > \"{failed}\"\r\ntype \"{error}\"\r\nexit /b 1\r\n",
+            runs = runs.display(),
+            failed = failed.display(),
+            json = json.display(),
+            error = error_file.display()
+        ),
+    );
+    #[cfg(not(windows))]
+    let (name, text) = (
+        "retry.sh",
+        format!(
+            "#!/bin/sh\ncase \"$*\" in *--version*) echo 'forge Version: 1.5.1'; exit 0;; esac\necho run >> '{runs}'\nif [ -e '{failed}' ]; then cat '{json}'; exit 0; fi\n: > '{failed}'\ncat '{error}'\nexit 1\n",
+            runs = runs.display(),
+            failed = failed.display(),
+            json = json.display(),
+            error = error_file.display()
+        ),
+    );
+    let path = dir.join(name);
+    std::fs::write(&path, text).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    path
+}
+
+#[test]
+fn the_optimizer_is_turned_on_only_when_the_project_leaves_it_open_and_needs_it() {
+    let too_deep = "Error: Compiler run failed:\nError: Compiler error: Stack too deep.";
+    for (config, error, runs, exit) in [
+        ("[profile.default]\n", too_deep, 2, 0),
+        ("", too_deep, 2, 0),
+        ("[profile.default]\noptimizer = false\n", too_deep, 1, 2),
+        ("[profile.default]\noptimizer-runs = 1\n", too_deep, 1, 2),
+        (
+            "[profile.default]\n",
+            "Error: Source \"A.sol\" not found",
+            1,
+            2,
+        ),
+        (
+            "[profile.default]\n",
+            "[FAIL: Stack too deep] test_a()",
+            1,
+            2,
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        std::fs::create_dir_all(project.join("test")).unwrap();
+        std::fs::write(project.join("foundry.toml"), config).unwrap();
+        std::fs::write(project.join("test/Honest.t.sol"), "").unwrap();
+        let engine = engine_that_fails_first(dir.path(), error);
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_realism-gate"))
+            .args(["trace", "--poc", "test/Honest.t.sol", "--root"])
+            .arg(&project)
+            .arg("--engine")
+            .arg(engine)
+            .output()
+            .unwrap();
+        let shown = String::from_utf8_lossy(&out.stdout);
+        let started = std::fs::read_to_string(dir.path().join("runs.txt")).unwrap();
+        assert_eq!(started.lines().count(), runs, "{config}{error}\n{shown}");
+        assert_eq!(out.status.code(), Some(exit), "{config}{error}\n{shown}");
+        assert_eq!(
+            shown.contains("the optimizer was turned on"),
+            runs == 2,
+            "{shown}"
+        );
+    }
+}
+
 #[test]
 fn the_dockerfile_is_printed_without_an_engine() {
     let (code, stdout, _) = trace_cli(Path::new("missing"), &["--print-dockerfile"]);
@@ -378,4 +481,26 @@ fn a_version_container_that_floods_its_output_is_removed_by_name() {
         .find_map(|arg| arg.strip_prefix("--name="))
         .unwrap_or_else(|| panic!("the version container has no name: {started}"));
     assert!(log.contains(&format!("rm -f {name}")), "{log}");
+}
+
+#[test]
+fn the_text_output_counts_privileged_steps_under_the_verdict() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/trace/forge-1.5.1/Fakes.json");
+    let json = std::fs::read_to_string(path).unwrap();
+    let engine = engine(dir.path(), "1.5.1-stable", &json, 0);
+    let (_, stdout, stderr) = trace_cli(&engine, &["--poc", "test/Fakes.t.sol"]);
+    let mut lines = stdout.lines();
+    assert!(
+        lines.next().unwrap().starts_with("trace: FOUND"),
+        "{stdout}{stderr}"
+    );
+    let listed = stdout.matches("  as a privileged account (RG02): ").count();
+    assert!(listed > 1, "{stdout}");
+    assert_eq!(
+        lines.next().unwrap(),
+        format!(
+            "{listed} steps ran as an owner, a role or a contract: check that they would happen without the attacker"
+        )
+    );
 }
