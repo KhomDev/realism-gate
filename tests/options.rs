@@ -361,3 +361,52 @@ fn markdown_names_every_file_it_could_not_parse() {
     assert!(text.contains("1 file could not be fully parsed"), "{text}");
     assert!(text.contains("- `test/Broken.t.sol`: "), "{text}");
 }
+
+#[test]
+fn policy_from_the_checked_repo_is_refused_when_the_run_starts_somewhere_else() {
+    let repo = std::env::temp_dir().join(format!("rg-checked-repo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&repo);
+    std::fs::create_dir_all(repo.join("test")).unwrap();
+    let poc = repo.join("test/RG06_balance_injection.t.sol");
+    std::fs::copy(
+        root().join("tests/fixtures/bad/RG06_balance_injection.t.sol"),
+        &poc,
+    )
+    .unwrap();
+    std::fs::write(repo.join("realism-gate.toml"), "[rules]\nRG06 = \"off\"\n").unwrap();
+    std::fs::write(
+        repo.join("realism.yaml"),
+        "version: 1\nattacker:\n  identities: [attacker]\n",
+    )
+    .unwrap();
+    let git = Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .args(["init", "-q"])
+        .status()
+        .unwrap();
+    assert!(git.success());
+
+    let elsewhere = project("policy-from-elsewhere");
+    for checked in [&repo, &repo.join("test"), &poc] {
+        for (flag, file) in [
+            ("--config", "realism-gate.toml"),
+            ("--declaration", "realism.yaml"),
+        ] {
+            let policy = repo.join(file);
+            let o = run(
+                &elsewhere,
+                &[
+                    "check",
+                    checked.to_str().unwrap(),
+                    flag,
+                    policy.to_str().unwrap(),
+                ],
+            );
+            assert_eq!(o.status.code(), Some(2), "{checked:?} {flag}");
+            let e = String::from_utf8_lossy(&o.stderr);
+            assert!(e.contains("inside the repo under review"), "{e}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&repo);
+}
