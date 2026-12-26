@@ -330,11 +330,12 @@ of an instruction that initializes or reconfigures (`initialize`,
 `setConfig`, ...). `TOKEN_PROGRAM_ID` and the other spl-token and web3.js
 program constants are not the program under test.
 
-## What it never does
+## What `check` never does
 
 - It never runs Solidity, compiles it, or calls `forge`. It never builds or
   runs Rust either, and never calls `cargo`; it never runs TypeScript, and
-  never calls `node`, `anchor` or `yarn`.
+  never calls `node`, `anchor` or `yarn`. Two other commands do run a PoC:
+  [`verify-fix`](verify-fix.md) and [`trace`](trace.md).
 - It never opens a network connection. RPC URLs in a test are text to it.
-- It never writes anywhere except the file named by `--output` and, for
-  `init`, `./realism.yaml`.
+- It never writes anywhere except the files named by `--output`, `--card`,
+  `--card-json` and `--dump-model`.
