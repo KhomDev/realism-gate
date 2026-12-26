@@ -410,3 +410,47 @@ fn policy_from_the_checked_repo_is_refused_when_the_run_starts_somewhere_else() 
     }
     let _ = std::fs::remove_dir_all(&repo);
 }
+
+#[test]
+fn a_line_that_runs_in_set_up_and_in_the_exploit_is_judged_as_the_exploit() {
+    let dir = project("shared-line");
+    for f in ["RG06_balance_injection.t.sol", "RG11_unpinned_fork.t.sol"] {
+        std::fs::remove_file(dir.join("test").join(f)).unwrap();
+    }
+    let poc = |set_up: &str| {
+        format!(
+            r#"import {{Vault}} from "src/Vault.sol";
+contract T is Test {{
+  Vault vault; address attacker = makeAddr("attacker");
+  function setUp() public {{ vault = new Vault(address(1)); {set_up} }}
+  function _topUp() internal {{ deal(address(vault), 1_000 ether); }}
+  function test_drain() public {{
+    uint256 before = attacker.balance;
+    _topUp();
+    vm.prank(attacker);
+    vault.withdraw(1 ether);
+    assertGt(attacker.balance, before);
+  }}
+}}"#
+        )
+    };
+    for set_up in ["", "_topUp();"] {
+        std::fs::write(dir.join("test/T.t.sol"), poc(set_up)).unwrap();
+        let v = json(&dir, &["--no-config"]);
+        let f = v["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["rule"] == "RG06")
+            .unwrap_or_else(|| panic!("{v}"));
+        assert!(
+            f["message"].as_str().unwrap().contains("in the exploit"),
+            "{f}"
+        );
+        assert_eq!(
+            run(&dir, &["check", "--no-config"]).status.code(),
+            Some(1),
+            "setUp: {set_up:?}"
+        );
+    }
+}
