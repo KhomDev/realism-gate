@@ -59,23 +59,13 @@ fn trace_inner(req: &TraceRequest) -> Result<TraceRun, VerifyError> {
         .map_err(|e| VerifyError(format!("{}: {e}", display_path(&config_path))))?;
     let out = temps.push(new_temp_dir()?);
 
-    check_version(&engine, &req.image)?;
-    let name = format!(
-        "{}-run",
-        out.file_name().unwrap_or_default().to_string_lossy()
-    );
+    let unique = out.file_name().unwrap_or_default().to_string_lossy();
+    check_version(&engine, &req.image, &format!("{unique}-version"))?;
+    let name = format!("{unique}-run");
     let mut cmd = forge_command(&engine);
     cmd.args(run_args(&name, &project, &out, &req.image, user_of(&out))?);
     cmd.args(forge_args(&poc, req.match_test.as_deref()));
-    let output = run(&mut cmd, &engine, RUN_SECONDS + GRACE_SECONDS).inspect_err(|_| {
-        // Killing the client does not stop the container.
-        let _ = forge_command(&engine)
-            .args(["rm", "-f", &name])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
-    })?;
+    let output = run_named(&mut cmd, &engine, &name, RUN_SECONDS + GRACE_SECONDS)?;
     if output.status.code() == Some(124) {
         return Err(VerifyError(format!(
             "forge did not finish within {RUN_SECONDS} seconds; it was stopped and there is no result"
@@ -201,10 +191,28 @@ fn run(
     )
 }
 
-fn check_version(engine: &Path, image: &str) -> Result<(), VerifyError> {
+fn run_named(
+    cmd: &mut std::process::Command,
+    engine: &Path,
+    container: &str,
+    seconds: u64,
+) -> Result<crate::ForgeOutput, VerifyError> {
+    run(cmd, engine, seconds).inspect_err(|_| {
+        // Killing the client does not stop the container.
+        let _ = forge_command(engine)
+            .args(["rm", "-f", container])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    })
+}
+
+fn check_version(engine: &Path, image: &str, container: &str) -> Result<(), VerifyError> {
     let mut cmd = forge_command(engine);
     cmd.args([
         "run",
+        &format!("--name={container}"),
         "--rm",
         "--pull=never",
         "--network=none",
@@ -212,7 +220,7 @@ fn check_version(engine: &Path, image: &str) -> Result<(), VerifyError> {
         image,
         "--version",
     ]);
-    let output = run(&mut cmd, engine, GRACE_SECONDS)?;
+    let output = run_named(&mut cmd, engine, container, GRACE_SECONDS)?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     if !output.status.success() {
         return Err(VerifyError(format!(

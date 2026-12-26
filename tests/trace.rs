@@ -348,3 +348,34 @@ fn the_dockerfile_is_printed_without_an_engine() {
         "{stdout}"
     );
 }
+
+#[test]
+fn a_version_container_that_floods_its_output_is_removed_by_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let flood = dir.path().join("flood.txt");
+    std::fs::write(&flood, vec![b'x'; 2 * 1024 * 1024]).unwrap();
+    let engine = engine(dir.path(), "1.5.1-stable", QUIET, 0);
+    let script = std::fs::read_to_string(&engine).unwrap();
+    let (answer, floods) = if cfg!(windows) {
+        (
+            "echo forge Version: 1.5.1-stable",
+            format!("type \"{}\" 1>&2", flood.display()),
+        )
+    } else {
+        (
+            "echo 'forge Version: 1.5.1-stable'",
+            format!("cat '{}' >&2", flood.display()),
+        )
+    };
+    assert!(script.contains(answer));
+    std::fs::write(&engine, script.replace(answer, &floods)).unwrap();
+    let (code, _, stderr) = trace_cli(&engine, &["--poc", "test/Honest.t.sol"]);
+    assert_eq!(code, Some(2), "{stderr}");
+    let log = std::fs::read_to_string(dir.path().join("log.txt")).unwrap();
+    let started = log.lines().find(|l| l.contains("--version")).unwrap();
+    let name = started
+        .split_whitespace()
+        .find_map(|arg| arg.strip_prefix("--name="))
+        .unwrap_or_else(|| panic!("the version container has no name: {started}"));
+    assert!(log.contains(&format!("rm -f {name}")), "{log}");
+}
