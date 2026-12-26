@@ -182,3 +182,55 @@ fn a_patch_that_git_apply_check_refuses_never_starts_forge_or_touches_the_projec
     );
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn verify_patch(dir: &Path, forge: &Path, extra_env: &[(&str, &Path)]) -> Output {
+    let project = dir.join("project");
+    let mut cmd = Command::new(env!("CARGO_BIN_EXE_realism-gate"));
+    cmd.args(["verify-fix", "--sandbox", "--root", "."])
+        .args(["--poc", "test/Poc.t.sol", "--patch", "../fix.diff"])
+        .arg("--forge")
+        .arg(forge)
+        .current_dir(&project)
+        .env("HOME", dir.join("home"))
+        .env("USERPROFILE", dir.join("home"))
+        .env_remove("REALISM_GATE_SANDBOX");
+    for (key, value) in extra_env {
+        cmd.env(key, value);
+    }
+    cmd.output().expect("binary runs")
+}
+
+#[test]
+fn a_patch_reaches_the_copy_when_the_temp_directory_is_inside_a_repository() {
+    let dir = scratch("temp-in-repo");
+    let as_git_diff_writes_it = format!("diff --git a/src/A.sol b/src/A.sol\n{PATCH}");
+    std::fs::write(dir.join("fix.diff"), as_git_diff_writes_it).unwrap();
+    let forge = fake_forge(&dir);
+    let repo = dir.join("repo");
+    let temp = repo.join("tmp");
+    std::fs::create_dir_all(&temp).unwrap();
+    let init = Command::new("git")
+        .args(["init", "-q"])
+        .arg(&repo)
+        .status()
+        .unwrap();
+    assert!(init.success());
+    let temp_in_repo = [
+        ("TMPDIR", temp.as_path()),
+        ("TMP", temp.as_path()),
+        ("TEMP", temp.as_path()),
+    ];
+    let git_dir = repo.join(".git");
+    let from_a_git_hook = [("GIT_DIR", git_dir.as_path())];
+    for env in [&temp_in_repo[..], &from_a_git_hook[..]] {
+        let out = verify_patch(&dir, &forge, env);
+        assert_eq!(
+            out.status.code(),
+            Some(0),
+            "{env:?}: {}{}",
+            String::from_utf8_lossy(&out.stdout),
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

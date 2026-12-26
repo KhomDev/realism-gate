@@ -781,7 +781,18 @@ fn git_apply(dir: &Path, patch: &Path, check: bool) -> Result<(), VerifyError> {
     if check {
         cmd.arg("--check");
     }
-    cmd.arg("--whitespace=nowarn").arg(patch).current_dir(dir);
+    // Inside another repository `git apply` skips every path that is not under
+    // that repository's current subdirectory and still exits 0, so the patched
+    // copy would be the unpatched one. The copy is never treated as part of a
+    // repository, whatever holds the temp directory or runs this process.
+    let above = dir.parent().unwrap_or(dir);
+    cmd.arg("--whitespace=nowarn")
+        .arg(patch)
+        .current_dir(dir)
+        .env("GIT_CEILING_DIRECTORIES", above)
+        .env_remove("GIT_DIR")
+        .env_remove("GIT_WORK_TREE")
+        .env_remove("GIT_PREFIX");
     let out = cmd.output().map_err(|e| {
         VerifyError(format!(
             "could not run git to apply the patch: {e}. verify-fix needs git for --patch; it \
