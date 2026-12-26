@@ -32,10 +32,12 @@ PY
 }
 
 project="$repo/tests/trace/project"
-expect "every fake is found" 1 "$project" test/Fakes.t.sol \
-  'len(t) == 16 and all(x["findings"] for x in t.values()) and "Vault (src/Vault.sol)" in str(r)'
+expect "every fake is shown" 1 "$project" test/Fakes.t.sol \
+  'len(t) == 16 and all(x["findings"] or x["privileged"] for x in t.values()) and "Vault (src/Vault.sol)" in str(r)'
 expect "honest PoCs are clean" 0 "$project" test/Honest.t.sol \
   'len(t) == 6 and r["verdict"] == "nothing_found"'
+expect "owner steps alone are listed, not found" 0 "$project" test/Roles.t.sol \
+  'len(t) == 1 and len(t["test_owner_acts_five_times"]["privileged"]) == 1'
 expect "a failed, skipped or mocked test is not clean" 2 "$project" test/NotClean.t.sol \
   'len(t) == 4 and r["verdict"] == "incomplete"'
 expect "a target in the PoC file is judged" 1 "$project" test/Single.t.sol \

@@ -215,6 +215,7 @@ pub struct TestReport {
     pub test: String,
     pub not_checked: Option<String>,
     pub findings: Vec<TraceFinding>,
+    pub privileged: Vec<TraceFinding>,
     pub unjudged: Vec<String>,
     pub notes: Vec<String>,
 }
@@ -363,6 +364,16 @@ fn read_test(
         test: clean(test),
         not_checked,
         findings: run.findings.into_iter().collect(),
+        privileged: run
+            .first_privileged_call
+            .into_iter()
+            .map(|(message, raw)| TraceFinding {
+                rule: "RG02",
+                phase: Phase::Exploit.name(),
+                message,
+                raw,
+            })
+            .collect(),
         unjudged: run.unjudged.into_iter().collect(),
         notes: run.notes.into_iter().collect(),
     })
@@ -469,6 +480,7 @@ struct Run<'a> {
     writes: BTreeMap<(Address, Word), Write>,
     balances: BTreeMap<(Address, Address), Word>,
     findings: BTreeSet<TraceFinding>,
+    first_privileged_call: BTreeMap<String, String>,
     unjudged: BTreeSet<String>,
     notes: BTreeSet<String>,
 }
@@ -488,6 +500,7 @@ impl<'a> Run<'a> {
             writes: BTreeMap::new(),
             balances: BTreeMap::new(),
             findings: BTreeSet::new(),
+            first_privileged_call: BTreeMap::new(),
             unjudged: BTreeSet::new(),
             notes: BTreeSet::new(),
         }
@@ -708,8 +721,7 @@ impl<'a> Run<'a> {
     }
 
     fn pranked_call(&mut self, call: &Call, sender: Address, prank: &str) {
-        let role = self.role(&call.to);
-        if role == Role::Own || Some(sender) == self.test_contract {
+        if self.role(&call.to) == Role::Own || Some(sender) == self.test_contract {
             return;
         }
         let what = match self.method(call) {
@@ -719,52 +731,41 @@ impl<'a> Run<'a> {
         let who = hex(&sender);
         let by = self.label(&call.caller);
         let raw = raw(call);
-        let Some((reason, sure)) = self.power(&sender) else {
+        let Some(reason) = self.power(&sender) else {
             self.notes
                 .insert(format!("{by} called {what} as {who} ({prank})"));
             return;
         };
         let message = format!("{by} used {prank} to call {what} as {who}, {reason}");
-        if sure && role == Role::Target {
-            self.found("RG02", Phase::Exploit, message, raw);
-        } else {
-            self.unjudged.insert(message);
-        }
+        self.first_privileged_call.entry(message).or_insert(raw);
     }
 
-    fn power(&self, sender: &Address) -> Option<(String, bool)> {
+    fn power(&self, sender: &Address) -> Option<String> {
         if self.created.contains_key(sender) {
-            return match self.role(sender) {
-                Role::Own => None,
-                role => Some((
-                    format!("which is the contract {}", self.label(sender)),
-                    role == Role::Target,
-                )),
-            };
+            return (self.role(sender) != Role::Own)
+                .then(|| format!("which is the contract {}", self.label(sender)));
         }
         for (address, c) in &self.created {
-            let role = self.role(address);
-            if role == Role::Own {
+            if self.role(address) == Role::Own {
                 continue;
             }
             if c.creator == *sender {
-                let reason = format!("which deployed {}", self.label(address));
-                return Some((reason, role == Role::Target));
+                return Some(format!("which deployed {}", self.label(address)));
             }
             if c.given.contains(sender) {
-                let reason = format!("which the constructor of {} was given", self.label(address));
-                return Some((reason, role == Role::Target));
+                return Some(format!(
+                    "which the constructor of {} was given",
+                    self.label(address)
+                ));
             }
         }
         let (target, name) = self.granted.get(sender)?;
-        let role = self.role(target);
-        (role != Role::Own).then(|| {
-            let reason = format!(
+        (self.role(target) != Role::Own).then(|| {
+            format!(
                 "which setUp passed to {}.{}",
                 self.label(target),
                 clean(name)
-            );
-            (reason, role == Role::Target)
+            )
         })
     }
 

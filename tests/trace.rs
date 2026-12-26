@@ -280,7 +280,6 @@ fn the_exit_code_follows_the_verdict() {
     for (trace, forge_exit, exit, heading) in [
         (file("Fakes"), 0, 1, "trace: FOUND"),
         (QUIET.to_string(), 0, 0, "trace: NOTHING FOUND"),
-        (file("Roles"), 0, 0, "trace: NOTHING FOUND"),
         (failed, 1, 2, "trace: INCOMPLETE"),
     ] {
         let dir = tempfile::tempdir().unwrap();
@@ -329,29 +328,23 @@ fn the_dockerfile_is_printed_without_an_engine() {
 }
 
 #[test]
-fn the_text_output_asks_about_privileged_steps_under_the_verdict() {
+fn the_text_output_counts_privileged_steps_under_the_verdict() {
     let dir = tempfile::tempdir().unwrap();
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/trace/forge-1.5.1/Roles.json");
-    let engine = engine(
-        dir.path(),
-        "1.5.1-stable",
-        &std::fs::read_to_string(path).unwrap(),
-        0,
-    );
-    let (_, stdout, stderr) = trace_cli(&engine, &["--poc", "test/Roles.t.sol"]);
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/trace/forge-1.5.1/Fakes.json");
+    let json = std::fs::read_to_string(path).unwrap();
+    let engine = engine(dir.path(), "1.5.1-stable", &json, 0);
+    let (_, stdout, stderr) = trace_cli(&engine, &["--poc", "test/Fakes.t.sol"]);
     let mut lines = stdout.lines();
     assert!(
-        lines.next().unwrap().starts_with("trace: NOTHING FOUND"),
+        lines.next().unwrap().starts_with("trace: FOUND"),
         "{stdout}{stderr}"
     );
+    let listed = stdout.matches("  as a privileged account (RG02): ").count();
+    assert!(listed > 1, "{stdout}");
     assert_eq!(
-        lines.next(),
-        Some(
-            "1 step ran as an owner, a role or a contract: check that it would happen without the attacker"
+        lines.next().unwrap(),
+        format!(
+            "{listed} steps ran as an owner, a role or a contract: check that they would happen without the attacker"
         )
-    );
-    assert!(
-        stdout.contains("  as a privileged account (RG02): "),
-        "{stdout}"
     );
 }
