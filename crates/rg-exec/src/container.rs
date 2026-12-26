@@ -250,8 +250,9 @@ fn said(stdout: &str, stderr: &[u8]) -> String {
 }
 
 fn hint(stdout: &str, stderr: &[u8]) -> &'static str {
-    let text = format!("{stdout}{}", String::from_utf8_lossy(stderr)).to_ascii_lowercase();
-    if text.contains("solc") && (text.contains("offline") || text.contains("install")) {
+    let stderr = String::from_utf8_lossy(stderr);
+    let says = |text: &str| stdout.contains(text) || stderr.contains(text);
+    if says("No solc version installed") || says("can't install missing solc") {
         "\nThe image may lack this project's compiler. Rebuild it with --build-arg SOLC=\"<version>\"; \
          see docs/trace.md."
     } else {
