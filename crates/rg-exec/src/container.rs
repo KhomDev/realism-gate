@@ -17,6 +17,14 @@ pub const DOCKERFILE: &str = include_str!("../trace.Dockerfile");
 const RUN_SECONDS: u64 = 600;
 const GRACE_SECONDS: u64 = 60;
 
+const PROXY_VARIABLES: [&str; 5] = [
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "FTP_PROXY",
+    "ALL_PROXY",
+    "NO_PROXY",
+];
+
 const MAX_ARTIFACT_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_ARTIFACTS_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_ARTIFACTS: usize = 20_000;
@@ -124,6 +132,12 @@ fn run_args(
     ]
     .map(OsString::from)
     .to_vec();
+    // Podman copies the caller's proxy variables into a container, and Docker
+    // adds the ones in its client config. Either can hold a password.
+    for variable in PROXY_VARIABLES {
+        args.push(format!("--env={variable}=").into());
+        args.push(format!("--env={}=", variable.to_ascii_lowercase()).into());
+    }
     args.push(format!("--name={name}").into());
     if let Some(user) = user {
         args.push(format!("--user={user}").into());
@@ -403,6 +417,8 @@ mod tests {
             "--cap-drop=ALL",
             "--security-opt=no-new-privileges",
             "--user=1000:1000",
+            "--env=HTTPS_PROXY=",
+            "--env=https_proxy=",
             "type=bind,source=/tmp/p,target=/project,readonly",
             "type=bind,source=/tmp/o,target=/out",
         ] {
