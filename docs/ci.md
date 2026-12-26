@@ -70,11 +70,11 @@ What it does on every run:
 | `fail-on` | `error` | `none`, `note`, `warn` or `error`. |
 | `comment` | `true` | Keep one PR comment with the results. |
 | `sarif` | `false` | Also upload SARIF to code scanning (needs `security-events: write`). |
-| `declaration` | `""` | A `realism.yaml`; empty means `./realism.yaml` if present. |
+| `declaration` | `""` | A `realism.yaml` outside the checkout, for example one the workflow writes to `$RUNNER_TEMP`. A file inside the checkout is refused, and `./realism.yaml` is not applied. |
 | `report` | `""` | Path to the finding. Enables the claim table in the log and the evidence card. |
 | `claims` | `""` | A `claims.yaml`. Empty means `claims.yaml` next to the report, then the report's front matter, then heuristics (labelled inferred). |
 | `card` | `false` | Write the evidence card (Markdown and JSON) into the run's output directory; needs `report` or `claims`. |
-| `args` | `""` | Extra arguments for `realism-gate check`, e.g. `--config ci/realism-gate.toml` or `--no-fail-on-claims`. |
+| `args` | `""` | Extra arguments for `realism-gate check`, e.g. `--severity RG11=note` or `--no-fail-on-claims`. A `--config` file inside the checkout is refused. |
 | `github-token` | `github.token` | Used for the comment and to fetch the base commit. |
 | `verify-attestation` | `true` | Verify the downloaded archive's build provenance with `gh attestation verify` before running it. Fails closed if `gh` is missing or verification fails. |
 | `binary` | `""` | For testing the action: run this binary instead of downloading one. No attestation applies. |
