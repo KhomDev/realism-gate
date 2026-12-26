@@ -234,3 +234,54 @@ fn a_patch_reaches_the_copy_when_the_temp_directory_is_inside_a_repository() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn forge_that_fails_when_patched(dir: &Path, failing_test: &str) -> PathBuf {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let p = dir.join("forge-named");
+        std::fs::write(
+            &p,
+            format!(
+                "#!/bin/sh\nif grep -q 'x = 2' src/A.sol; then\n  printf '%s\\n' '{{\"t\":{{\"{failing_test}\":{{\"status\":\"Failure\"}}}}}}'\n  exit 1\nfi\nprintf '%s\\n' '{{\"t\":{{\"test_a()\":{{\"status\":\"Success\"}}}}}}'\n"
+            ),
+        )
+        .unwrap();
+        let mut perms = std::fs::metadata(&p).unwrap().permissions();
+        perms.set_mode(0o755);
+        std::fs::set_permissions(&p, perms).unwrap();
+        p
+    }
+    #[cfg(windows)]
+    {
+        let p = dir.join("forge-named.bat");
+        std::fs::write(
+            &p,
+            format!(
+                "@echo off\r\nfindstr /C:\"x = 2\" \"src\\A.sol\" >nul 2>&1\r\nif %errorlevel%==0 goto patched\r\necho {{\"t\":{{\"test_a()\":{{\"status\":\"Success\"}}}}}}\r\nexit /b 0\r\n:patched\r\necho {{\"t\":{{\"{failing_test}\":{{\"status\":\"Failure\"}}}}}}\r\nexit /b 1\r\n"
+            ),
+        )
+        .unwrap();
+        p
+    }
+}
+
+#[test]
+fn a_patch_that_only_breaks_the_set_up_is_no_verdict_and_a_failed_poc_is_named() {
+    let dir = scratch("set-up");
+    std::fs::write(dir.join("fix.diff"), PATCH).unwrap();
+    for set_up in ["setUp()", "constructor()"] {
+        let out = verify_patch(&dir, &forge_that_fails_when_patched(&dir, set_up), &[]);
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{set_up}: {stderr}");
+        assert!(
+            stderr.contains(set_up) && stderr.contains("did not run"),
+            "{stderr}"
+        );
+    }
+    let out = verify_patch(&dir, &forge_that_fails_when_patched(&dir, "test_a()"), &[]);
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert_eq!(out.status.code(), Some(0), "{stdout}");
+    assert!(stdout.contains("): test_a()"), "{stdout}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

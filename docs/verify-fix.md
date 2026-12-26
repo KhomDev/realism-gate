@@ -36,8 +36,13 @@ The verdict is the JSON document forge writes to stdout, plus the process exit
 code. Those two have to agree. A log line, including one that contains the
 text `"success": false`, is not read as a result.
 
-A compile error, or JSON with no test result, is a failure to run the PoC.
-It is not a failed PoC and it is not a fix.
+A compile error, a `setUp()` or constructor that reverts on the patched tree, or
+JSON with no test result is a failure to run the PoC. It is not a failed PoC and
+it is not a fix: the command exits 2.
+
+When the file has more than one test, one failure on the patched tree is enough
+for "the fix holds". The output names the tests that failed; check that the
+exploit is one of them, or select it with `--match-test`.
 
 ## Bounded runs
 

@@ -54,6 +54,7 @@ impl std::fmt::Display for VerifyError {
 
 struct Side {
     passed: bool,
+    failed_set_up: Option<String>,
     detail: String,
     ignored: BTreeSet<String>,
 }
@@ -157,6 +158,13 @@ fn verify_with_global_config(
     }
     if !before.passed {
         return Ok(Outcome::BugDoesNotReproduce { detail });
+    }
+    // Foundry reports a set-up that reverted as a failed test. The PoC never ran,
+    // so that failure is not evidence that the patch fixed anything.
+    if let Some(set_up) = after.failed_set_up {
+        return Err(VerifyError(format!(
+            "{set_up} failed on the patched tree, so the PoC did not run there and there is no verdict"
+        )));
     }
     if after.passed {
         Ok(Outcome::FixDoesNotHold { detail })
@@ -390,22 +398,34 @@ fn run_forge(req: &Request, work: &Path, label: &str) -> Result<Side, VerifyErro
             )));
         }
     };
-    let all_pass = results.iter().all(|p| *p);
-    let any_fail = results.iter().any(|p| !*p);
+    let failed_set_up = results
+        .iter()
+        .find(|r| !r.passed && SET_UP_RESULTS.contains(&r.test.as_str()))
+        .map(|r| r.test.clone());
+    let failed: Vec<&str> = results
+        .iter()
+        .filter(|r| !r.passed)
+        .map(|r| r.test.as_str())
+        .collect();
+    let all_pass = failed.is_empty();
+    let any_fail = !all_pass;
     let exit_ok = output.status.success();
     if all_pass && exit_ok {
         Ok(Side {
             passed: true,
+            failed_set_up,
             detail: format!("{label} passed ({} test(s), exit 0)", results.len()),
             ignored,
         })
     } else if any_fail && !exit_ok {
         Ok(Side {
             passed: false,
+            failed_set_up,
             detail: format!(
-                "{label} failed ({} of {} test(s), exit non-zero)",
-                results.iter().filter(|p| !**p).count(),
-                results.len()
+                "{label} failed ({} of {} test(s), exit non-zero): {}",
+                failed.len(),
+                results.len(),
+                failed.join(", ").escape_debug()
             ),
             ignored,
         })
@@ -419,7 +439,15 @@ fn run_forge(req: &Request, work: &Path, label: &str) -> Result<Side, VerifyErro
     }
 }
 
-fn parse_results(stdout: &str) -> Result<Vec<bool>, String> {
+const SET_UP_RESULTS: &[&str] = &["setUp()", "constructor()"];
+
+#[derive(Debug, PartialEq, Eq)]
+struct TestResult {
+    test: String,
+    passed: bool,
+}
+
+fn parse_results(stdout: &str) -> Result<Vec<TestResult>, String> {
     let parsed = serde_json::from_str::<Value>(stdout.trim())
         .ok()
         .or_else(|| {
@@ -435,7 +463,7 @@ fn parse_results(stdout: &str) -> Result<Vec<bool>, String> {
         return Err("stdout was not JSON".into());
     };
     let mut out = Vec::new();
-    walk_results(&value, &mut out);
+    walk_results("", &value, &mut out);
     if out.is_empty() {
         Err("JSON contained no test result".into())
     } else {
@@ -443,18 +471,22 @@ fn parse_results(stdout: &str) -> Result<Vec<bool>, String> {
     }
 }
 
-fn walk_results(v: &Value, out: &mut Vec<bool>) {
+fn walk_results(name: &str, v: &Value, out: &mut Vec<TestResult>) {
+    let result = |passed| TestResult {
+        test: name.to_string(),
+        passed,
+    };
     match v {
         Value::Array(items) => {
             for item in items {
-                walk_results(item, out);
+                walk_results(name, item, out);
             }
         }
         Value::Object(map) => {
             if let Some(status) = map.get("status").and_then(Value::as_str)
                 && matches!(status, "Success" | "Failure" | "Pass" | "Fail")
             {
-                out.push(status == "Success" || status == "Pass");
+                out.push(result(status == "Success" || status == "Pass"));
                 return;
             }
             if let Some(success) = map.get("success").and_then(Value::as_bool) {
@@ -476,12 +508,12 @@ fn walk_results(v: &Value, out: &mut Vec<bool>) {
                     )
                 });
                 if metadata {
-                    out.push(success);
+                    out.push(result(success));
                     return;
                 }
             }
-            for child in map.values() {
-                walk_results(child, out);
+            for (key, child) in map {
+                walk_results(key, child, out);
             }
         }
         _ => {}
@@ -1699,9 +1731,15 @@ mod tests {
             r#"{"suite":{"test_a":{"status":"Success","logs":["\"success\": false"]}}}"#,
         )
         .unwrap();
-        assert_eq!(v, vec![true]);
+        let one = |passed| {
+            vec![TestResult {
+                test: "test_a".to_string(),
+                passed,
+            }]
+        };
+        assert_eq!(v, one(true));
         let v = parse_results(r#"{"suite":{"test_a":{"status":"Failure"}}}"#).unwrap();
-        assert_eq!(v, vec![false]);
+        assert_eq!(v, one(false));
     }
 
     // ---- Patch and copy escapes beyond the `../` case (threat model H4, H6).
