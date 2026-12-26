@@ -288,8 +288,9 @@ fn said(stdout: &str, stderr: &[u8]) -> String {
 }
 
 fn hint(stdout: &str, stderr: &[u8]) -> &'static str {
-    let text = format!("{stdout}{}", String::from_utf8_lossy(stderr)).to_ascii_lowercase();
-    if text.contains("solc") && (text.contains("offline") || text.contains("install")) {
+    let stderr = String::from_utf8_lossy(stderr);
+    let says = |text: &str| stdout.contains(text) || stderr.contains(text);
+    if says("No solc version installed") || says("can't install missing solc") {
         "\nThe image may lack this project's compiler. Rebuild it with --build-arg SOLC=\"<version>\"; \
          see docs/trace.md."
     } else {
@@ -395,6 +396,33 @@ mod tests {
                 "rpc_endpoints"
             ]
         );
+    }
+
+    #[test]
+    fn only_a_missing_compiler_is_called_a_missing_compiler() {
+        for (output, missing) in [
+            (
+                "Error: Encountered invalid solc version in test/A.t.sol: No solc version \
+                 installed that matches the version requirement: =0.8.2",
+                true,
+            ),
+            (
+                "Error: can't install missing solc 0.8.2 in offline mode",
+                true,
+            ),
+            (
+                "ERROR foundry_compilers_artifacts_solc::sources: \
+                 error=\"/project/lib/installer/Offline.sol\": No such file or directory",
+                false,
+            ),
+            (
+                "Error (6275): Source \"@openzeppelin/contracts/install/Solc.sol\" not found",
+                false,
+            ),
+        ] {
+            assert_eq!(!hint("", output.as_bytes()).is_empty(), missing, "{output}");
+            assert_eq!(!hint(output, b"").is_empty(), missing, "{output}");
+        }
     }
 
     #[test]
