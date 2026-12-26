@@ -69,6 +69,21 @@ fn privileged_steps_alone_do_not_change_the_verdict_and_are_listed_once() {
 }
 
 #[test]
+fn an_account_of_one_byte_is_privileged_only_when_setup_gave_it_a_role() {
+    let report = recorded("Roles");
+    let owner = test(&report, "test_one_byte_owner");
+    assert_eq!(owner.privileged.len(), 1, "{owner:#?}");
+    let message = &owner.privileged[0].message;
+    assert!(
+        message.contains("setUp passed to Vault (src/Vault.sol).transferOwnership"),
+        "{message}"
+    );
+    let other = test(&report, "test_another_one_byte_account");
+    assert!(other.privileged.is_empty(), "{other:#?}");
+    assert_eq!(other.notes.len(), 1, "{other:#?}");
+}
+
+#[test]
 fn every_fake_is_reported_under_the_rule_it_matches() {
     let report = recorded("Fakes");
     assert_eq!(report.verdict, Verdict::Found);
