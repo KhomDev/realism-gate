@@ -17,7 +17,7 @@ only way to fix the bug.
 | `--patched DIR` | — | a directory that already holds the patched sources; conflicts with `--patch` |
 | `--match-test REGEX` | — | passed to `forge test --match-test` |
 | `--forge PATH` | `forge` on `PATH` | the forge binary to run; name the full path when a wrapper or a version manager hides it |
-| `--root DIR` | the current directory | the project to copy when `--patch` is used. With `--patched`, the unpatched side is the project in the current directory |
+| `--root DIR` | the current directory | the unpatched project, for `--patch` and for `--patched` |
 | `--sandbox` | off | attest that this process is confined (container, `ffi` off, network only to the pinned RPC); conflicts with `--allow-host` |
 | `--allow-host` | off | run forge on this host anyway; `ffi = true` is still refused |
 
@@ -82,7 +82,7 @@ forge does not run. The tree you started with is not modified.
 Three more limits apply. A patch that creates or changes a symbolic link (mode
 `120000`) is refused, because `git apply` would create a link whose target is
 not checked. A symbolic link in the project is not copied, and a patch aimed at
-it writes only inside the copy; `src/verify_fix.rs` has the test. A patch larger
+it writes only inside the copy; `crates/rg-exec/src/lib.rs` has the test. A patch larger
 than 8 MiB is refused before it is read. Windows drive prefixes, the verbatim
 prefix (two backslashes, a question mark, a backslash) and UNC paths are refused
 like absolute paths.

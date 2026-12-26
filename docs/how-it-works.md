@@ -269,7 +269,7 @@ JavaScript toolchain, and read only if they import a Solana package
 Other JavaScript in the tree, a Hardhat suite or a bundler config, is not
 read and not counted.
 
-Each file is lowered into the same model as Rust (`src/solana/parse_ts.rs`),
+Each file is lowered into the same model as Rust (`crates/rg-frontend-ts/src/parse_ts.rs`),
 spelled the way the Rust harnesses spell it, so everything after the parser
 is shared with Rust:
 

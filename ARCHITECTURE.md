@@ -60,8 +60,9 @@ that executes anything: it runs the PoC through `forge` on an unpatched tree and
 | Binding | `bind/` | One predicate per claim field (docs/claims.md), evaluated against the parsed PoC and the rules that fired | hide a contradiction |
 | Render | `render/` | text and markdown (for people; may change), JSON `report/v1` and SARIF 2.1.0 (stable), evidence card `card/v1` with its own SHA-256 (`render/sha256.rs`, so there's no hashing dependency) | remove or redefine a JSON field within schema 1 |
 | CLI | `cli.rs`, `bin/realism-gate.rs`, `bin/rgate.rs` | Arguments, policy loading, exit codes | — |
-| Verify-fix | `verify_fix.rs` | Applies a patch to a copy of the tree, runs `forge` on both sides and reads its JSON | apply a patch outside the copy, or run with `ffi = true` |
-| MCP | `mcp.rs`, `bin/realism-gate-mcp.rs` | `check_poc` and `check_claims` over stdio. It shells out to the `realism-gate` binary rather than embedding it | run anything but `check` (verify-fix isn't exposed over MCP) |
+| Verify-fix | `crates/rg-exec/src/lib.rs` | Applies a patch to a copy of the tree, runs `forge` on both sides and reads its JSON | apply a patch outside the copy, or run with `ffi = true` |
+| Trace command | `crates/rg-exec/src/{container,trace}.rs` | Runs a PoC once in a container with no network and reads forge's call trace | run `forge` on the host |
+| MCP | `mcp.rs`, `bin/realism-gate-mcp.rs` | Five read-only tools (`tools` in `mcp.rs`) over stdio. It shells out to the `realism-gate` binary rather than embedding it | run anything but `check`, `rules` and `explain` (verify-fix and trace aren't exposed over MCP) |
 | Action | `action.yml` | Downloads a pinned release (`RG_DEFAULT_VERSION`) and runs `check` | build from source |
 
 ## A run, end to end

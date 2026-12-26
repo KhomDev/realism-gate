@@ -6,19 +6,21 @@ is in [docs/threat-model.md](docs/threat-model.md).
 
 | Command | Runs a Solidity compiler or test runner | Runs other programs | Network |
 |---|---|---|---|
-| `check` | no | `git` only, read-only: `rev-parse --show-toplevel` in the working directory on every run (`src/cli.rs:1087`); `rev-parse`, `ls-tree`, `grep` in `--target` with `--target-commit` (`src/cite.rs:26`, `:29`, `:37`); `rev-parse`, `ls-tree`, `ls-files` and `hash-object --no-filters` in the working directory with `--changed-since` (`src/changed.rs:31`, `:37`, `:55`, `:95`) | none |
+| `check` | no | `git` only, read-only: `rev-parse --show-toplevel` in the working directory on every run and in the directory of each checked path (`git_toplevel` in `src/cli.rs`); `rev-parse`, `ls-tree`, `grep` in `--target` with `--target-commit` (`load` in `src/cite.rs`); `rev-parse`, `ls-tree`, `ls-files` and `hash-object --no-filters` in the working directory with `--changed-since` (`src/changed.rs`) | none |
 | `init-claims` | no | none | none |
 | `explain`, `rules` | no | none | none |
-| `verify-fix` | **yes**: `forge test --json` twice, once on an unpatched copy and once on a patched copy (`src/verify_fix.rs:192`, `:203`) | `git apply` inside the temp copy when `--patch` is used (`src/verify_fix.rs:865`, `:893`); `forge` | forge can reach the network if the PoC or the project asks for it; `FOUNDRY_FFI=false` is set but is not a control (Foundry documents it as an exception to env overrides); there is no network isolation in the tool |
+| `verify-fix` | **yes**: `forge test --json` twice, once on an unpatched copy and once on a patched copy (`verify_with_global_config` in `crates/rg-exec/src/lib.rs`) | `git apply` inside the temp copy when `--patch` is used (`git_apply` in the same file); `forge` | forge can reach the network if the PoC or the project asks for it; `FOUNDRY_FFI=false` is set but is not a control (Foundry documents it as an exception to env overrides); there is no network isolation in the tool |
 | `trace` | **yes**: `forge test --json -vvvv` once, only inside a container it starts | the container engine (`docker`, or `--engine`): `run`, and `rm -f` on its own container | none in the container (`--network=none`); the image is never pulled |
-| MCP `check_poc`, `check_claims` | no | runs the `realism-gate` binary with `check` arguments only (`src/mcp.rs:288`, `:369`; `src/bin/realism-gate-mcp.rs:62`) | none |
+| MCP `check_poc`, `check_claims`, `dump_program`, `list_rules`, `explain_rule` | no | runs the `realism-gate` binary with `check`, `rules` or `explain` arguments only (`call` in `src/mcp.rs`; `src/bin/realism-gate-mcp.rs`) | none |
 
-The MCP server does not expose `verify-fix` (`src/mcp.rs:160`, two tools only).
+The MCP server exposes those five read-only tools (`tools` in `src/mcp.rs`). It
+does not expose `verify-fix` or `trace`.
 
 ## The policy-file check
 
 `--declaration` and `--config` are the repository's policy only when they live
-outside the repository's tree; a checkout must not be able to silence a
+outside the repository's tree, which is the checkout the command runs in and the
+checkout of every path it checks; a checkout must not be able to silence a
 finding, lower a severity, or declare its own attacker and victim. The check
 canonicalizes both the policy path and the repository root before comparing
 them, so a symlink or a Windows junction that points into the checkout, a
@@ -41,12 +43,14 @@ own `.git/config` can make `git` execute code was tested. One case was
 exploitable under `--changed-since` and is fixed; the rest are not. See
 [docs/threat-model.md](docs/threat-model.md) and `tests/security.rs` (PR #21).
 
-`verify-fix` is the one command that runs code from the project under review.
-It refuses to run on the host unless the operator passes `--sandbox` or
-`--allow-host`, or an environment check passes (`src/cli.rs:582-586`). See
+`verify-fix` and `trace` are the two commands that run code from the project
+under review. `trace` runs it only in a container it starts, with no network, and
+has no option to run on the host. See [docs/trace.md](docs/trace.md).
+`verify-fix` refuses to run on the host unless the operator passes `--sandbox` or
+`--allow-host`, or an environment check passes (`sandbox_attested` in `src/cli.rs`). See
 [docs/verify-fix.md](docs/verify-fix.md).
 
-It makes no network calls of its own. CI checks the dependency graph and the
+realism-gate makes no network calls of its own. CI checks the dependency graph and the
 source for network code.
 
 ## What counts
