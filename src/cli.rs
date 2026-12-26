@@ -902,16 +902,25 @@ fn check(args: CheckArgs) -> Result<ExitCode, String> {
         None => None,
     };
     let loaded_claims = claims::resolve(args.report.as_deref(), args.claims.as_deref(), &cwd)?;
-    if let Some(loaded) = &loaded_claims {
+    if let Some(resolved) = &loaded_claims {
+        // --changed-since limits which findings are printed. A claim about the
+        // PoC is judged on the whole PoC, or an unchanged PoC reads as clean.
+        let unlimited = opts.only_files.is_some().then(|| {
+            let opts = Options {
+                only_files: None,
+                ..opts.clone()
+            };
+            engine::analyze(&project, loaded.as_ref(), &opts)
+        });
         let table = bind::bind(
             &project,
-            &report,
-            loaded,
+            unlimited.as_ref().unwrap_or(&report),
+            resolved,
             citations.as_ref(),
             decl.as_ref(),
             &opts,
         );
-        report.claim_binding = Some(loaded.binding);
+        report.claim_binding = Some(resolved.binding);
         report.claims = Some(table);
     }
     if (args.card.is_some() || args.card_json.is_some()) && loaded_claims.is_none() {

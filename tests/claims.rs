@@ -1007,3 +1007,62 @@ fn a_rule_that_did_not_run_shows_nothing() {
         }
     }
 }
+
+#[test]
+fn limiting_the_findings_to_changed_files_does_not_clean_the_claim_table() {
+    let dir = scratch("claims-changed-since");
+    std::fs::copy(
+        root().join("tests/fixtures/bad/RG02_privileged_step.t.sol"),
+        dir.join("Poc.t.sol"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("claims.yaml"),
+        format!("schema: realism-gate.claims/v1\n{NO_ROLE_CLAIMED}"),
+    )
+    .unwrap();
+    for args in [
+        vec!["init", "-q"],
+        vec!["add", "."],
+        vec![
+            "-c",
+            "user.name=realism-gate",
+            "-c",
+            "user.email=rg@example.com",
+            "commit",
+            "-q",
+            "-m",
+            "poc",
+        ],
+    ] {
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", stderr(&o));
+    }
+    let o = run_in(
+        &dir,
+        &[
+            "check",
+            "Poc.t.sol",
+            "--claims",
+            "claims.yaml",
+            "--no-config",
+            "--no-declaration",
+            "--changed-since",
+            "HEAD",
+            "--format",
+            "json",
+        ],
+    );
+    let v = json(&o);
+    assert!(v["findings"].as_array().unwrap().is_empty(), "{v}");
+    for field in ["attacker", "preconditions"] {
+        assert_eq!(row(&v, field)["status"], "contradicted", "{field}: {v}");
+    }
+    assert_eq!(o.status.code(), Some(1));
+    let _ = std::fs::remove_dir_all(&dir);
+}
