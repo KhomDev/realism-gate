@@ -169,7 +169,7 @@ pub fn privileged_step_in_exploit(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     let mut hits: BTreeMap<String, Hit> = BTreeMap::new();
     let deployed = deployed_under_prank(ctx);
     for &(i, arg) in &ctx.switches {
-        if !ctx.trace.ops[i].phase.is_exploit() {
+        if !ctx.trace.ops[i].phase.is_exploit() && !still_active_in_the_test(ctx, arg) {
             continue;
         }
         let k = key(arg);
@@ -235,6 +235,14 @@ pub fn privileged_step_in_exploit(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
         });
     }
     helper_contract_pranks(ctx, out);
+}
+
+fn still_active_in_the_test(ctx: &Ctx<'_, '_>, set_up_prank: &Expr) -> bool {
+    ctx.trace.ops.iter().enumerate().any(|(i, op)| {
+        op.phase == Phase::Test
+            && matches!(ctx.senders[i], Some(Sender::Switched(e)) if std::ptr::eq(e, set_up_prank))
+            && op.call().is_some_and(|c| !is_read_method(&c.method))
+    })
 }
 
 struct Deployed {

@@ -114,3 +114,37 @@ contract PocTest is Test {
     let found: Vec<_> = report.active().filter(|f| f.rule == "RG02").collect();
     assert!(found.is_empty(), "{found:?}");
 }
+
+#[test]
+fn a_prank_that_set_up_leaves_active_is_a_step_of_the_exploit() {
+    let owner = "address owner = makeAddr(\"owner\"); v = new Vault();";
+    for (set_up, exploit) in [
+        ("vm.startPrank(owner);", "v.sweep(attacker);"),
+        ("vm.prank(owner);", "v.sweep(attacker);"),
+    ] {
+        for found in both(&format!("{owner} {set_up}"), exploit) {
+            assert_eq!(found.len(), 1, "{set_up}: {found:?}");
+            assert!(found[0].contains("`owner`"), "{}", found[0]);
+        }
+    }
+    for (set_up, exploit) in [
+        (
+            "vm.startPrank(owner); v.deposit(); vm.stopPrank();",
+            "v.sweep(attacker);",
+        ),
+        ("vm.prank(owner); v.deposit();", "v.sweep(attacker);"),
+        (
+            "vm.startPrank(owner); v.deposit();",
+            "vm.stopPrank(); vm.prank(attacker); v.sweep(attacker);",
+        ),
+        (
+            "vm.startPrank(owner); v.deposit();",
+            "vm.startPrank(attacker); v.sweep(attacker);",
+        ),
+        ("vm.startPrank(attacker);", "v.sweep(attacker);"),
+    ] {
+        for found in both(&format!("{owner} {set_up}"), exploit) {
+            assert!(found.is_empty(), "{set_up} {exploit}: {found:?}");
+        }
+    }
+}

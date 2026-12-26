@@ -144,10 +144,13 @@ pub fn replay_senders<'p>(trace: &Trace<'p>) -> (Vec<Option<Sender<'p>>>, Vec<(u
     let mut switches = Vec::new();
     let mut once: Option<&'p Expr> = None;
     let mut persistent: Option<&'p Expr> = None;
-    let mut phase = Phase::Setup;
+    let mut in_callback = false;
     for (i, op) in trace.ops.iter().enumerate() {
-        if op.phase != phase {
-            phase = op.phase;
+        // Forge keeps a prank that setUp() or the constructor left active, so
+        // it still applies in the test. It does not reach a callback, which
+        // runs at another call depth.
+        if op.phase == Phase::Callback && !in_callback {
+            in_callback = true;
             once = None;
             persistent = None;
         }
@@ -181,6 +184,7 @@ pub fn replay_senders<'p>(trace: &Trace<'p>) -> (Vec<Option<Sender<'p>>>, Vec<(u
                     switches.push((i, a));
                 }
             }
+            (CallClass::StdCheat, "deployCode") => once = None,
             (CallClass::Cheat, "stopPrank") | (CallClass::Cheat, "stopBroadcast") => {
                 persistent = None;
             }

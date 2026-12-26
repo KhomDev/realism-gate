@@ -78,8 +78,9 @@ themselves.
 The trace is replayed to work out the sender of every external call and
 deployment. `vm.prank` and `hoax` switch the sender for the next call;
 `vm.startPrank`, `changePrank` and `startHoax` until stopped; `broadcast` and
-`startBroadcast` likewise. Each phase starts as the test contract, which is
-how Foundry runs `setUp()`, the test, and a callback.
+`startBroadcast` likewise. A switch that the constructor or `setUp()` leaves
+active still applies in the test, because Foundry keeps it (checked with forge
+1.5.1). A callback starts as the test contract.
 
 ## 5. Who is who
 
