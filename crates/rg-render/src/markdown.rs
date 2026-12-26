@@ -1,6 +1,7 @@
 use super::{TOOL, VERSION, rule_url, sanitize};
 use crate::engine::Report;
 use crate::finding::{Finding, Severity};
+use std::collections::BTreeSet;
 
 const MAX_ROWS: usize = 50;
 
@@ -124,13 +125,19 @@ pub fn render(report: &Report, fail_on: Option<Severity>) -> String {
         out.push_str("\n</details>\n\n");
     }
     if s.suppressions_ignored > 0 {
+        let reasons: BTreeSet<&str> = report
+            .findings
+            .iter()
+            .filter_map(|f| f.ignored_reason.as_deref())
+            .collect();
         out.push_str(&format!(
-            "{} ignored: an allow comment must give a reason.\n\n",
+            "{} ignored: {}.\n\n",
             plural(
                 s.suppressions_ignored,
                 "allow comment was",
                 "allow comments were"
-            )
+            ),
+            reasons.into_iter().collect::<Vec<_>>().join("; ")
         ));
     }
     if s.skipped > 0 {
@@ -152,7 +159,7 @@ pub fn render(report: &Report, fail_on: Option<Severity>) -> String {
         }
         out.push('\n');
     }
-    let unparsed: std::collections::BTreeSet<&str> = report
+    let unparsed: BTreeSet<&str> = report
         .parse_errors
         .iter()
         .map(|e| e.file.as_str())

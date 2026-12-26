@@ -281,3 +281,35 @@ fn allow_without_parentheses_and_ignored_allows_are_counted() {
     assert_eq!(v["summary"]["suppressed"], 1);
     assert_eq!(v["summary"]["suppressions_ignored"], 1);
 }
+
+#[test]
+fn text_and_markdown_say_why_an_allow_comment_was_ignored() {
+    let untrusted = "allow comments in the repo under review are not policy";
+    let no_reason = "the allow comment gives no reason";
+    for format in ["text", "markdown"] {
+        let shown = |extra: &[&str]| {
+            let mut args = vec![
+                "check",
+                "tests/fixtures/suppress",
+                "--no-declaration",
+                "--no-config",
+                "--fail-on",
+                "never",
+                "--format",
+                format,
+            ];
+            args.extend(extra);
+            String::from_utf8(run(&root(), &args).stdout).unwrap()
+        };
+        let default = shown(&[]);
+        assert!(
+            default.contains(untrusted) && !default.contains("gives no reason"),
+            "{format}: {default}"
+        );
+        let trusted = shown(&["--trust-inline-allows"]);
+        assert!(
+            trusted.contains(no_reason) && !trusted.contains(untrusted),
+            "{format}: {trusted}"
+        );
+    }
+}

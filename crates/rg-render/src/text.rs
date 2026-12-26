@@ -239,8 +239,9 @@ pub fn render(report: &Report, opts: TextOptions) -> String {
             p.dim(&format!("measured {}", super::json::record(f).text()))
         ));
         if let Some(line) = f.ignored_suppression {
+            let why = f.ignored_reason.as_deref().unwrap_or("no reason recorded");
             out.push_str(&format!(
-                "         the allow comment on line {line} was ignored: it gives no reason\n"
+                "         the allow comment on line {line} was ignored: {why}\n"
             ));
         }
         out.push('\n');
