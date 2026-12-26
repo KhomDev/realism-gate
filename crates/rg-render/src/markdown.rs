@@ -1,7 +1,7 @@
 use super::{TOOL, VERSION, rule_url, sanitize};
 use crate::engine::Report;
 use crate::finding::{Finding, Severity};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_ROWS: usize = 50;
 
@@ -163,16 +163,25 @@ pub fn render(report: &Report, fail_on: Option<Severity>, no_fail_on_claims: boo
         }
         out.push('\n');
     }
-    let unparsed: BTreeSet<&str> = report
-        .parse_errors
-        .iter()
-        .map(|e| e.file.as_str())
-        .collect();
+    let mut unparsed: BTreeMap<&str, &str> = BTreeMap::new();
+    for e in &report.parse_errors {
+        unparsed.entry(&e.file).or_insert(&e.message);
+    }
     if !unparsed.is_empty() {
         out.push_str(&format!(
-            "{} could not be fully parsed.\n\n",
+            "**{} could not be fully parsed**, so a clean result does not cover them.\n\n",
             plural(unparsed.len(), "file", "files")
         ));
+        for (file, message) in unparsed.iter().take(MAX_ROWS) {
+            out.push_str(&format!("- {}: {}\n", code(file), cell(message)));
+        }
+        if unparsed.len() > MAX_ROWS {
+            out.push_str(&format!(
+                "- {} more not shown; the JSON report has them all.\n",
+                unparsed.len() - MAX_ROWS
+            ));
+        }
+        out.push('\n');
     }
     out.push_str(
         "<sub>realism-gate reads the test; it does not run it. A clean result means no known \

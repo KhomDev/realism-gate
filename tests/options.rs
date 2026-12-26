@@ -344,3 +344,20 @@ fn markdown_does_not_say_pass_on_a_run_that_exits_non_zero_because_of_a_claim() 
     assert_eq!(code, Some(0));
     assert!(text.lines().next().unwrap().ends_with(": PASS"), "{text}");
 }
+
+#[test]
+fn markdown_names_every_file_it_could_not_parse() {
+    let dir = project("markdown-unparsed");
+    std::fs::write(
+        dir.join("test/Broken.t.sol"),
+        "contract Broken { function test_x() public { uint256 = ; } }\n",
+    )
+    .unwrap();
+    let o = run(
+        &dir,
+        &["check", "--format", "markdown", "--fail-on", "never"],
+    );
+    let text = String::from_utf8(o.stdout).unwrap();
+    assert!(text.contains("1 file could not be fully parsed"), "{text}");
+    assert!(text.contains("- `test/Broken.t.sol`: "), "{text}");
+}
