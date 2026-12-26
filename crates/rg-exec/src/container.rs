@@ -360,6 +360,33 @@ mod tests {
     }
 
     #[test]
+    fn only_a_missing_compiler_is_called_a_missing_compiler() {
+        for (output, missing) in [
+            (
+                "Error: Encountered invalid solc version in test/A.t.sol: No solc version \
+                 installed that matches the version requirement: =0.8.2",
+                true,
+            ),
+            (
+                "Error: can't install missing solc 0.8.2 in offline mode",
+                true,
+            ),
+            (
+                "ERROR foundry_compilers_artifacts_solc::sources: \
+                 error=\"/project/lib/installer/Offline.sol\": No such file or directory",
+                false,
+            ),
+            (
+                "Error (6275): Source \"@openzeppelin/contracts/install/Solc.sol\" not found",
+                false,
+            ),
+        ] {
+            assert_eq!(!hint("", output.as_bytes()).is_empty(), missing, "{output}");
+            assert_eq!(!hint(output, b"").is_empty(), missing, "{output}");
+        }
+    }
+
+    #[test]
     fn a_traced_comment_may_set_limits_only() {
         let dir = tempfile::tempdir().unwrap();
         std::fs::create_dir(dir.path().join("test")).unwrap();
