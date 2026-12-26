@@ -332,6 +332,89 @@ fn nothing_runs_without_a_container_engine_or_with_another_forge() {
     }
 }
 
+fn engine_that_fails_first(dir: &Path, error: &str) -> std::path::PathBuf {
+    let (error_file, json) = (dir.join("error.txt"), dir.join("trace.json"));
+    std::fs::write(&error_file, error).unwrap();
+    std::fs::write(&json, QUIET).unwrap();
+    let (runs, failed) = (dir.join("runs.txt"), dir.join("failed.txt"));
+    #[cfg(windows)]
+    let (name, text) = (
+        "retry.cmd",
+        format!(
+            "@echo off\r\necho %* | findstr /C:\"--version\" >nul && (echo forge Version: 1.5.1& exit /b 0)\r\necho run >> \"{runs}\"\r\nif exist \"{failed}\" (type \"{json}\"& exit /b 0)\r\necho x > \"{failed}\"\r\ntype \"{error}\"\r\nexit /b 1\r\n",
+            runs = runs.display(),
+            failed = failed.display(),
+            json = json.display(),
+            error = error_file.display()
+        ),
+    );
+    #[cfg(not(windows))]
+    let (name, text) = (
+        "retry.sh",
+        format!(
+            "#!/bin/sh\ncase \"$*\" in *--version*) echo 'forge Version: 1.5.1'; exit 0;; esac\necho run >> '{runs}'\nif [ -e '{failed}' ]; then cat '{json}'; exit 0; fi\n: > '{failed}'\ncat '{error}'\nexit 1\n",
+            runs = runs.display(),
+            failed = failed.display(),
+            json = json.display(),
+            error = error_file.display()
+        ),
+    );
+    let path = dir.join(name);
+    std::fs::write(&path, text).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    path
+}
+
+#[test]
+fn the_optimizer_is_turned_on_only_when_the_project_leaves_it_open_and_needs_it() {
+    let too_deep = "Error: Compiler run failed:\nError: Compiler error: Stack too deep.";
+    for (config, error, runs, exit) in [
+        ("[profile.default]\n", too_deep, 2, 0),
+        ("", too_deep, 2, 0),
+        ("[profile.default]\noptimizer = false\n", too_deep, 1, 2),
+        ("[profile.default]\noptimizer-runs = 1\n", too_deep, 1, 2),
+        (
+            "[profile.default]\n",
+            "Error: Source \"A.sol\" not found",
+            1,
+            2,
+        ),
+        (
+            "[profile.default]\n",
+            "[FAIL: Stack too deep] test_a()",
+            1,
+            2,
+        ),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        std::fs::create_dir_all(project.join("test")).unwrap();
+        std::fs::write(project.join("foundry.toml"), config).unwrap();
+        std::fs::write(project.join("test/Honest.t.sol"), "").unwrap();
+        let engine = engine_that_fails_first(dir.path(), error);
+        let out = std::process::Command::new(env!("CARGO_BIN_EXE_realism-gate"))
+            .args(["trace", "--poc", "test/Honest.t.sol", "--root"])
+            .arg(&project)
+            .arg("--engine")
+            .arg(engine)
+            .output()
+            .unwrap();
+        let shown = String::from_utf8_lossy(&out.stdout);
+        let started = std::fs::read_to_string(dir.path().join("runs.txt")).unwrap();
+        assert_eq!(started.lines().count(), runs, "{config}{error}\n{shown}");
+        assert_eq!(out.status.code(), Some(exit), "{config}{error}\n{shown}");
+        assert_eq!(
+            shown.contains("the optimizer was turned on"),
+            runs == 2,
+            "{shown}"
+        );
+    }
+}
+
 #[test]
 fn the_dockerfile_is_printed_without_an_engine() {
     let (code, stdout, _) = trace_cli(Path::new("missing"), &["--print-dockerfile"]);

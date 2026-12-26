@@ -58,6 +58,34 @@ sed -i 's|^    function test_read|    /// forge-config: default.isolate = true\n
 expect "a comment cannot change how the PoC is run" 2 "$work/inline" test/Escape.t.sol \
   '"Escape.t.sol" in err and "changes how the PoC is run" in err'
 
+# Twelve return values are "stack too deep" without the optimizer.
+cp -r "$project" "$work/deep"
+sed -i '/^optimizer/d' "$work/deep/foundry.toml"
+cat >"$work/deep/test/Deep.t.sol" <<'SOL'
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.20;
+
+contract Many {
+    function get()
+        external
+        pure
+        returns (uint256, uint256, uint256, uint256, uint256, uint256, uint256, uint256, uint256, uint256, uint256, uint256)
+    {}
+}
+
+contract DeepTest {
+    function test_deep() public {
+        (uint256 first,,,,,,,,,,,) = new Many().get();
+        require(first == 0);
+    }
+}
+SOL
+expect "the optimizer is turned on when the code needs it" 0 "$work/deep" test/Deep.t.sol \
+  'len(t) == 1 and r["optimizer_turned_on"]'
+sed -i '$a optimizer = false' "$work/deep/foundry.toml"
+expect "a project that turns the optimizer off keeps it off" 2 "$work/deep" test/Deep.t.sol \
+  '"tack too deep" in err'
+
 # Forge refuses a comment that names a profile its config does not have.
 cp -r "$project" "$work/profiles"
 printf '\n[profile.default.fuzz]\nruns = 5\n[profile.ci]\noptimizer_runs = 9\n' >>"$work/profiles/foundry.toml"

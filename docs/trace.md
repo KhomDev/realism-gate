@@ -104,7 +104,9 @@ There is no option to run on the host. Each run gets:
 The project's `foundry.toml` is not used. A new one is written with the settings
 a PoC needs to compile and run: paths, remappings, compiler and EVM version,
 optimizer, block and account numbers, and fuzz and invariant limits. The rest is
-left out and named in the output. `ffi`, `fs_permissions`, fork settings and
+left out and named in the output. Forge turned the optimizer on by default before
+version 1.0. When the project does not set it and the code is "stack too deep"
+without it, the PoC is run again with it on, and the output says so. `ffi`, `fs_permissions`, fork settings and
 `always_use_create_2_factory` are always left out. A `forge-config:` comment
 may set fuzz and invariant limits; any other one is refused.
 
