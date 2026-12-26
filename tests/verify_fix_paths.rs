@@ -285,3 +285,55 @@ fn a_patch_that_only_breaks_the_set_up_is_no_verdict_and_a_failed_poc_is_named()
     assert!(stdout.contains("): test_a()"), "{stdout}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn a_patch_or_a_patched_tree_that_changes_the_poc_is_refused_before_forge_runs() {
+    let dir = scratch("changed-poc");
+    let project = dir.join("project");
+    let forge = fake_forge(&dir);
+    std::fs::write(
+        dir.join("fix.diff"),
+        format!(
+            "{PATCH}--- a/test/Poc.t.sol\n+++ b/test/Poc.t.sol\n@@ -1 +1 @@\n-contract Poc {{}}\n+contract Poc {{ uint broken; }}\n"
+        ),
+    )
+    .unwrap();
+    let patched = project.join("patched");
+    std::fs::create_dir_all(patched.join("test")).unwrap();
+    std::fs::create_dir_all(patched.join("src")).unwrap();
+    std::fs::write(patched.join("src/A.sol"), "contract A { uint x = 2; }\n").unwrap();
+    let forge_arg = forge.to_string_lossy().to_string();
+    let with_patched_tree = || {
+        run(
+            &project,
+            &[
+                "verify-fix",
+                "--sandbox",
+                "--poc",
+                "test/Poc.t.sol",
+                "--patched",
+                "patched",
+                "--forge",
+                &forge_arg,
+            ],
+        )
+    };
+
+    std::fs::write(
+        patched.join("test/Poc.t.sol"),
+        "contract Poc { uint broken; }\n",
+    )
+    .unwrap();
+    for out in [verify_patch(&dir, &forge, &[]), with_patched_tree()] {
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        assert_eq!(out.status.code(), Some(2), "{stderr}");
+        assert!(stderr.contains("must not change the PoC"), "{stderr}");
+        assert!(!dir.join("forge-ran.txt").exists());
+    }
+
+    std::fs::write(patched.join("test/Poc.t.sol"), "contract Poc {}\r\n").unwrap();
+    let out = with_patched_tree();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "line endings: {stderr}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

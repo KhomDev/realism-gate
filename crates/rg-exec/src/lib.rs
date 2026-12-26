@@ -122,6 +122,7 @@ fn verify_with_global_config(
         work
     };
 
+    refuse_changed_poc(&req.poc, &req.root, &baseline, &patched)?;
     // Once per tree, before anything runs: forge repeats the comments in the
     // build output it leaves in the copy.
     settings::refuse_inline_config(&baseline, "the copied project", Use::VerifyFix)?;
@@ -171,6 +172,27 @@ fn verify_with_global_config(
     } else {
         Ok(Outcome::FixHolds { detail })
     }
+}
+
+fn refuse_changed_poc(
+    poc: &Path,
+    root: &Path,
+    baseline: &Path,
+    patched: &Path,
+) -> Result<(), VerifyError> {
+    let read = |tree: &Path| {
+        std::fs::read(tree.join(poc_arg(poc, root, tree)))
+            .map(|bytes| bytes.into_iter().filter(|b| *b != b'\r').collect())
+            .ok()
+    };
+    let (before, after): (Option<Vec<u8>>, Option<Vec<u8>>) = (read(baseline), read(patched));
+    if before.is_some() && after.is_some() && before != after {
+        return Err(VerifyError(format!(
+            "{} is not the same file in the unpatched and the patched tree. The verdict is about one PoC run on two versions of the code, so a fix must not change the PoC.",
+            display_path(poc)
+        )));
+    }
+    Ok(())
 }
 
 fn forge_command(forge: &Path) -> Command {

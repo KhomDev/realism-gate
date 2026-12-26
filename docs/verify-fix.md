@@ -30,7 +30,8 @@ after it, decide the result.
    pass. If it fails, the command reports that the bug did not reproduce. A
    later failure on the patched tree is not a fix.
 2. Apply the patch to a second copy, or copy `--patched`, and run the same
-   test. The PoC must fail.
+   test. The PoC must fail. A PoC file that differs between the two trees (line
+   endings aside) is refused, because a changed test can fail without any fix.
 
 The verdict is the JSON document forge writes to stdout, plus the process exit
 code. Those two have to agree. A log line, including one that contains the
