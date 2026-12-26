@@ -266,7 +266,9 @@ fn parse_move(path: &str, source: &str) -> Unit {
         contracts: Vec::new(),
         solana: None,
         move_file: Some(file),
-        errors: Vec::new(),
+        errors: crate::move_lang::unbalanced_delimiter(source)
+            .into_iter()
+            .collect(),
     }
 }
 

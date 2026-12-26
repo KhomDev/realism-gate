@@ -119,3 +119,31 @@ fn only_the_zero_and_framework_addresses_are_privileged_not_every_address_that_s
         );
     }
 }
+
+#[test]
+fn a_move_file_whose_delimiters_do_not_match_is_a_parse_error() {
+    let errors = |src: &str| {
+        let project = Project::from_sources(&[("tests/poc.move", src)]);
+        analyze(&project, None, &Options::default())
+            .parse_errors
+            .len()
+    };
+    let whole = r#"
+module a::t {
+  // a brace in a comment {
+  /* and here ( */
+  #[test]
+  fun test_ok(user: &signer) { let s = b"}"; assert!(balance(user) > 0, 0); }
+}
+"#;
+    assert_eq!(errors(whole), 0);
+    for broken in [
+        "fun helper(x: u64) { if (x > 1) { x;",
+        "fun helper(x: u64 { x }",
+        "fun helper(x: u64) { x } }",
+        "/* never closed",
+    ] {
+        let hides_a_test = whole.replace("#[test]", &format!("{broken}\n  #[test]"));
+        assert_eq!(errors(&hides_a_test), 1, "{broken}");
+    }
+}
