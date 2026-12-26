@@ -105,6 +105,12 @@ hostile, use a virtual machine.
   number or the version of forge.
 - **The test contract as owner.** When the test contract deploys the target and
   attacks it without a prank, nothing is pranked. `check` has RG03 for this.
+- **An exploit inside `setUp()`.** A prank as the owner that is used up in
+  `setUp()` is read as configuration, so a PoC that drains the target there and
+  only checks the result in the test gives `NOTHING FOUND`.
+- **A target written into the PoC file and deployed by the test itself**, when
+  `setUp()` deploys some other contract of the PoC. The other contract is then
+  taken for the target. A `seen` line that names your target is the sign of it.
 - **Signatures.** `vm.sign` with the owner's key gives the attacker the owner's
   consent, and the trace does not show whose key it was.
 - **Wrong assumptions with no cheatcode**, such as constructor values no
