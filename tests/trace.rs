@@ -17,59 +17,62 @@ fn test<'a>(report: &'a Report, name: &str) -> &'a TestReport {
     found.unwrap_or_else(|| panic!("{name} is not in the report"))
 }
 
+const PRIVILEGED: [(&str, &str); 8] = [
+    ("test_plain_prank(", "constructor of Vault"),
+    (
+        "test_helper_start_prank(",
+        "Exploit (test/Fakes.t.sol) used startPrank",
+    ),
+    (
+        "test_helper_encoded_prank(",
+        "Exploit (test/Fakes.t.sol) used prank",
+    ),
+    (
+        "test_prank_left_active(",
+        "Sender (test/Fakes.t.sol) used startPrank",
+    ),
+    ("test_prank_from_setup(", "used startPrank to call Vault"),
+    (
+        "test_prank_new_owner(",
+        "setUp passed to Vault (src/Vault.sol).transferOwnership",
+    ),
+    ("test_prank_deployer(", "which deployed Vault"),
+    ("test_prank_contract(", "which is the contract Vault"),
+];
+
+#[test]
+fn a_step_as_a_privileged_account_is_shown_but_is_not_a_finding() {
+    let report = recorded("Fakes");
+    for (name, text) in PRIVILEGED {
+        let t = test(&report, name);
+        assert!(t.findings.is_empty(), "{name}: {t:#?}");
+        assert!(t.unjudged.is_empty(), "{name}: {t:#?}");
+        assert_eq!(t.privileged.len(), 1, "{name}: {t:#?}");
+        let step = &t.privileged[0];
+        assert_eq!((step.rule, step.phase), ("RG02", "exploit"), "{step:#?}");
+        assert!(step.message.contains(text), "{name}: {}", step.message);
+        assert!(
+            step.raw.starts_with("0x") && step.raw.contains(" <- 0x"),
+            "{}",
+            step.raw
+        );
+    }
+}
+
+#[test]
+fn privileged_steps_alone_do_not_change_the_verdict_and_are_listed_once() {
+    let report = recorded("Roles");
+    assert_eq!(report.verdict, Verdict::NothingFound);
+    let owner = test(&report, "test_owner_acts_five_times");
+    assert_eq!(owner.privileged.len(), 1, "{owner:#?}");
+    assert!(owner.notes.is_empty(), "{owner:#?}");
+}
+
 #[test]
 fn every_fake_is_reported_under_the_rule_it_matches() {
     let report = recorded("Fakes");
     assert_eq!(report.verdict, Verdict::Found);
     let expected = [
-        (
-            "test_plain_prank(",
-            "RG02",
-            "exploit",
-            "constructor of Vault",
-        ),
-        (
-            "test_helper_start_prank(",
-            "RG02",
-            "exploit",
-            "Exploit (test/Fakes.t.sol) used startPrank",
-        ),
-        (
-            "test_helper_encoded_prank(",
-            "RG02",
-            "exploit",
-            "Exploit (test/Fakes.t.sol) used prank",
-        ),
-        (
-            "test_prank_left_active(",
-            "RG02",
-            "exploit",
-            "Sender (test/Fakes.t.sol) used startPrank",
-        ),
-        (
-            "test_prank_from_setup(",
-            "RG02",
-            "exploit",
-            "used startPrank to call Vault",
-        ),
-        (
-            "test_prank_new_owner(",
-            "RG02",
-            "exploit",
-            "setUp passed to Vault (src/Vault.sol).transferOwnership",
-        ),
-        (
-            "test_prank_deployer(",
-            "RG02",
-            "exploit",
-            "which deployed Vault",
-        ),
-        (
-            "test_prank_contract(",
-            "RG02",
-            "exploit",
-            "which is the contract Vault",
-        ),
         (
             "test_store(",
             "RG04",
@@ -106,7 +109,7 @@ fn every_fake_is_reported_under_the_rule_it_matches() {
     ];
     assert_eq!(
         report.tests.len(),
-        expected.len(),
+        expected.len() + PRIVILEGED.len(),
         "a fake has no expectation"
     );
     for (name, rule, phase, text) in expected {
@@ -131,6 +134,7 @@ fn honest_pocs_are_not_reported() {
     for t in &report.tests {
         assert!(t.findings.is_empty(), "{t:#?}");
         assert!(t.unjudged.is_empty(), "{t:#?}");
+        assert!(t.privileged.is_empty(), "{t:#?}");
         assert_eq!(t.not_checked, None, "{t:#?}");
     }
     assert_eq!(report.tests.len(), 6);
@@ -184,7 +188,8 @@ fn a_target_declared_in_the_pocs_own_file_is_still_the_target() {
             .collect()
     };
     assert_eq!(rules("test_deal_to_bank"), ["RG06"]);
-    assert_eq!(rules("test_prank_owner"), ["RG02"]);
+    assert!(rules("test_prank_owner").is_empty());
+    assert_eq!(test(&report, "test_prank_owner").privileged.len(), 1);
     let own = test(&report, "test_own_helper_is_fair");
     assert!(
         own.findings.is_empty() && own.unjudged.is_empty(),
@@ -319,5 +324,27 @@ fn the_dockerfile_is_printed_without_an_engine() {
     assert!(
         stdout.contains("FROM ghcr.io/foundry-rs/foundry:v1.5.1@sha256:"),
         "{stdout}"
+    );
+}
+
+#[test]
+fn the_text_output_counts_privileged_steps_under_the_verdict() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/trace/forge-1.5.1/Fakes.json");
+    let json = std::fs::read_to_string(path).unwrap();
+    let engine = engine(dir.path(), "1.5.1-stable", &json, 0);
+    let (_, stdout, stderr) = trace_cli(&engine, &["--poc", "test/Fakes.t.sol"]);
+    let mut lines = stdout.lines();
+    assert!(
+        lines.next().unwrap().starts_with("trace: FOUND"),
+        "{stdout}{stderr}"
+    );
+    let listed = stdout.matches("  as a privileged account (RG02): ").count();
+    assert!(listed > 1, "{stdout}");
+    assert_eq!(
+        lines.next().unwrap(),
+        format!(
+            "{listed} steps ran as an owner, a role or a contract: check that they would happen without the attacker"
+        )
     );
 }

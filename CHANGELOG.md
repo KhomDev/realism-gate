@@ -21,12 +21,14 @@ may change in any minor release.
 - **`realism-gate trace` runs a PoC once and reports the cheatcodes that did the
   attacker's work.** It reads forge's call trace, so it sees a cheatcode however
   the source spelled it: in a helper contract, encoded into a low-level call, or
-  left active by `setUp`. It covers pranks as the target's deployer, owner or a
-  contract (RG02), `store` (RG04), `etch` (RG05) and `deal` or a written token
-  balance on the target (RG06). It is opt-in and runs only in a container, which
-  has no network, so a fork test cannot be traced. A run that failed, was
-  skipped or used something it does not judge is `INCOMPLETE` (exit 2), never
-  clean. Its precision has not been measured. See [docs/trace.md](docs/trace.md).
+  left active by `setUp`. It covers `store` (RG04), `etch` (RG05) and `deal` or a
+  written token balance on the target (RG06). Pranks as the target's deployer,
+  owner or a contract (RG02) are listed for you to check and do not change the
+  verdict: on 47 real PoCs from accepted findings, 45 of the 46 distinct steps it
+  listed were fair and 1 was unclear, as labelled by one AI reader. It is opt-in
+  and runs only in a container, which has no network, so a fork test cannot be
+  traced. A run that failed, was skipped or used something it does not judge is
+  `INCOMPLETE` (exit 2), never clean. See [docs/trace.md](docs/trace.md).
   `check` is unchanged and still never runs a test.
 
 ## [1.8.1] - 2026-12-24

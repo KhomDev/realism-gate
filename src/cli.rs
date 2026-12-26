@@ -484,6 +484,18 @@ fn trace_text(run: &verify_fix::container::TraceRun) -> String {
             "trace: NOTHING FOUND  in what these tests ran; this is not proof of a fair PoC\n"
         }
     });
+    match run.report.tests.iter().map(|t| t.privileged.len()).sum() {
+        0 => {}
+        1 => out.push_str(
+            "1 step ran as an owner, a role or a contract: check that it would happen without the attacker\n",
+        ),
+        steps @ 2.. => {
+            let _ = writeln!(
+                out,
+                "{steps} steps ran as an owner, a role or a contract: check that they would happen without the attacker"
+            );
+        }
+    }
     for t in &run.report.tests {
         let _ = writeln!(out, "\n{} {}", t.suite, t.test);
         if let Some(why) = &t.not_checked {
@@ -492,6 +504,10 @@ fn trace_text(run: &verify_fix::container::TraceRun) -> String {
         for f in &t.findings {
             let _ = writeln!(out, "  {} in {}: {}", f.rule, f.phase, f.message);
             let _ = writeln!(out, "    raw: {}", f.raw);
+        }
+        for p in &t.privileged {
+            let _ = writeln!(out, "  as a privileged account ({}): {}", p.rule, p.message);
+            let _ = writeln!(out, "    raw: {}", p.raw);
         }
         for u in &t.unjudged {
             let _ = writeln!(out, "  to judge: {u}");
