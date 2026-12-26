@@ -48,6 +48,7 @@ before.
 - Claims are judged on findings in every language and in the declaration, and on
   the whole PoC under `--changed-since`. A rule that did not run gives
   `NOT CHECKABLE`, not `SHOWN`.
+- `--changed-since` reports findings in a submodule or a nested checkout.
 - `--config` and `--declaration` are refused when they are inside the repository
   that is checked, not only when the command starts in it.
 - Markdown says `FAIL` when a claim fails the run, names the files it could not
