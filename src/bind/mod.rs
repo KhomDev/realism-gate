@@ -704,6 +704,7 @@ mod tests {
             functions: ["open".to_string(), "frob".to_string()]
                 .into_iter()
                 .collect(),
+            value_types: Default::default(),
         };
         assert!(in_target(&index, "src/Vault.sol:open"));
         assert!(in_target(&index, "Vault.open"));
