@@ -93,8 +93,9 @@ card's two paths. They are set when the action fails the job too; read them
 from a step that runs anyway (`if: always()`, or `continue-on-error: true` on
 the action).
 
-The PR comment and the job summary use the Markdown format, which is the rule
-findings. The claim table is printed in the job log, is in the JSON report
+The PR comment and the job summary use the Markdown format: the verdict of the
+run, the rule findings and the claim table's outcome line. The claim table
+itself is printed in the job log, is in the JSON report
 (`claims`), and is the evidence card when `card` is on. A claim failure does
 set the exit code even when `fail-on: none`; add `--no-fail-on-claims` to
 `args` only if the workflow scores the table itself.

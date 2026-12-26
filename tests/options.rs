@@ -313,3 +313,34 @@ fn text_and_markdown_say_why_an_allow_comment_was_ignored() {
         );
     }
 }
+
+#[test]
+fn markdown_does_not_say_pass_on_a_run_that_exits_non_zero_because_of_a_claim() {
+    let dir = project("markdown-claims");
+    std::fs::write(
+        dir.join("finding.md"),
+        "# Any user drains the vault\n\nThe attacker takes everything.\n",
+    )
+    .unwrap();
+    let markdown = |extra: &[&str]| {
+        let mut args = vec![
+            "check",
+            "--fail-on",
+            "never",
+            "--format",
+            "markdown",
+            "--report",
+            "finding.md",
+        ];
+        args.extend(extra);
+        let o = run(&dir, &args);
+        (o.status.code(), String::from_utf8(o.stdout).unwrap())
+    };
+    let (code, text) = markdown(&[]);
+    assert_eq!(code, Some(1));
+    assert!(text.lines().next().unwrap().ends_with(": FAIL"), "{text}");
+    assert!(text.contains("**Claims:** "), "{text}");
+    let (code, text) = markdown(&["--no-fail-on-claims"]);
+    assert_eq!(code, Some(0));
+    assert!(text.lines().next().unwrap().ends_with(": PASS"), "{text}");
+}

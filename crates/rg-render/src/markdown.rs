@@ -51,9 +51,10 @@ fn row(f: &Finding) -> String {
     )
 }
 
-pub fn render(report: &Report, fail_on: Option<Severity>) -> String {
+pub fn render(report: &Report, fail_on: Option<Severity>, no_fail_on_claims: bool) -> String {
     let s = &report.summary;
-    let failed = fail_on.is_some_and(|l| report.fails(l));
+    let claims_failed = !no_fail_on_claims && report.claims.as_ref().is_some_and(|t| t.fails());
+    let failed = fail_on.is_some_and(|l| report.fails(l)) || claims_failed;
     let mut out = format!(
         "### {TOOL} {VERSION}: {}\n\n",
         if failed { "FAIL" } else { "PASS" }
@@ -66,9 +67,12 @@ pub fn render(report: &Report, fail_on: Option<Severity>) -> String {
         s.suppressed,
         match fail_on {
             Some(l) => format!("fails on {} and above", l.as_str()),
-            None => "never fails".to_string(),
+            None => "no finding fails the run".to_string(),
         }
     ));
+    if let Some(t) = &report.claims {
+        out.push_str(&format!("**Claims:** {}\n\n", cell(&t.verdict())));
+    }
     let mut scope = vec![
         plural(s.files, "file", "files"),
         plural(s.suites, "suite", "suites"),

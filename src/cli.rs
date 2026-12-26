@@ -936,7 +936,9 @@ fn check(args: CheckArgs) -> Result<ExitCode, String> {
         ),
         Format::Json => render::json::render(&report),
         Format::Sarif => render::sarif::render(&report),
-        Format::Markdown => render::markdown::render(&report, args.fail_on.level()),
+        Format::Markdown => {
+            render::markdown::render(&report, args.fail_on.level(), args.no_fail_on_claims)
+        }
     };
     match &args.output {
         Some(path) => {
