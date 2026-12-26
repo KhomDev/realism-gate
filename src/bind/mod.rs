@@ -25,17 +25,18 @@ pub fn bind(
     declaration: Option<&Declaration>,
     opts: &Options,
 ) -> Table {
-    let tests = facts::collect(project, report, declaration, opts);
+    let tests = facts::collect(project, declaration, opts);
+    let rules = RuleResults { report, opts };
     let sources: Vec<&str> = project.units.iter().map(|u| u.source.as_str()).collect();
     let row_claims = row_claims(loaded);
     let mut rows = Vec::new();
     for rc in row_claims {
         let (status, evidence) = match rc.field {
-            "attacker" => attacker(&loaded.claims, &tests),
+            "attacker" => attacker(&loaded.claims, &tests, &rules),
             "impact" => impact(&loaded.claims, &tests),
             "asset" => asset(&loaded.claims, &tests, &sources),
             "amount" => amount(&loaded.claims, &tests),
-            "preconditions" => preconditions(&loaded.claims, &tests),
+            "preconditions" => preconditions(&loaded.claims, &tests, &rules),
             "cited" => cited(&loaded.claims, citations),
             "fix" => fix(&loaded.claims),
             other => (
@@ -85,17 +86,46 @@ fn worst(a: Status, b: Status) -> Status {
     if rank(a) >= rank(b) { a } else { b }
 }
 
-fn fired_any(tests: &[TestFacts], rules: &[&str]) -> Option<&'static str> {
-    tests.iter().find_map(|t| t.fired_any(rules))
+struct RuleResults<'a> {
+    report: &'a Report,
+    opts: &'a Options,
 }
 
-fn attacker(claims: &claims::Claims, tests: &[TestFacts]) -> (Status, String) {
+impl RuleResults<'_> {
+    fn fired(&self, rules: &[&str]) -> Option<&'static str> {
+        self.report
+            .findings
+            .iter()
+            .map(|f| f.rule)
+            .filter(|rule| rules.contains(rule))
+            .min()
+    }
+
+    fn not_run<'r>(&self, rules: &[&'r str]) -> Option<&'r str> {
+        rules.iter().copied().find(|rule| !self.opts.enabled(rule))
+    }
+}
+
+fn unproven_without(rule: &str) -> (Status, String) {
+    (
+        Status::NotCheckable,
+        format!(
+            "{rule} did not run (--rules, --skip or the config turned it off), so nothing shows this"
+        ),
+    )
+}
+
+fn attacker(
+    claims: &claims::Claims,
+    tests: &[TestFacts],
+    rules: &RuleResults<'_>,
+) -> (Status, String) {
     let Some(a) = &claims.attacker else {
         return (Status::NotCheckable, not_stated());
     };
     match a {
         Attacker::AnyUser => {
-            if let Some(rule) = fired_any(tests, &["RG01", "RG02"]) {
+            if let Some(rule) = rules.fired(&["RG01", "RG02"]) {
                 return (
                     Status::Contradicted,
                     format!(
@@ -114,13 +144,16 @@ fn attacker(claims: &claims::Claims, tests: &[TestFacts]) -> (Status, String) {
                     format!("the exploit runs as `{key}`: {why}"),
                 );
             }
-            if let Some(rule) = fired_any(tests, &["RG04", "RG05", "RG06", "RG19"]) {
+            if let Some(rule) = rules.fired(&["RG04", "RG05", "RG06", "RG19"]) {
                 return (
                     Status::NotShown,
                     format!(
                         "{rule} fired: the state the exploit relies on was injected, so the test does not show a user reaching it"
                     ),
                 );
+            }
+            if let Some(rule) = rules.not_run(&["RG01", "RG02", "RG04", "RG05", "RG06", "RG19"]) {
+                return unproven_without(rule);
             }
             match sender_named(tests) {
                 Some((test, key, label)) => {
@@ -513,15 +546,34 @@ fn classify_precondition(text: &str) -> Precondition {
     Precondition::Other
 }
 
-fn preconditions(claims: &claims::Claims, tests: &[TestFacts]) -> (Status, String) {
+fn preconditions(
+    claims: &claims::Claims,
+    tests: &[TestFacts],
+    rules: &RuleResults<'_>,
+) -> (Status, String) {
     if claims.preconditions.is_empty() {
         return (Status::NotCheckable, not_stated());
     }
     let mut status = Status::Shown;
     let mut notes = Vec::new();
     for p in &claims.preconditions {
-        let (s, note) = match classify_precondition(p) {
-            Precondition::Privilege => match fired_any(tests, &["RG01", "RG02"]) {
+        let class = classify_precondition(p);
+        let needed: &[&str] = match class {
+            Precondition::Privilege | Precondition::PublicEntry => &["RG01", "RG02"],
+            Precondition::ChainState => &["RG11"],
+            Precondition::Timing => &["RG02"],
+            Precondition::Other => &[],
+        };
+        if rules.fired(needed).is_none()
+            && let Some(rule) = rules.not_run(needed)
+        {
+            let (s, why) = unproven_without(rule);
+            status = worst(status, s);
+            notes.push(format!("`{p}`: {why}"));
+            continue;
+        }
+        let (s, note) = match class {
+            Precondition::Privilege => match rules.fired(&["RG01", "RG02"]) {
                 Some(rule) => (
                     Status::Contradicted,
                     format!("`{p}`: {rule} fired, a role was used"),
@@ -530,7 +582,7 @@ fn preconditions(claims: &claims::Claims, tests: &[TestFacts]) -> (Status, Strin
             },
             Precondition::ChainState => {
                 let live = tests.iter().any(|t| t.live_chain);
-                match fired_any(tests, &["RG11"]) {
+                match rules.fired(&["RG11"]) {
                     Some(rule) => (Status::NotShown, format!("`{p}`: {rule} fired")),
                     None if live => (
                         Status::NotShown,
@@ -542,7 +594,7 @@ fn preconditions(claims: &claims::Claims, tests: &[TestFacts]) -> (Status, Strin
                     ),
                 }
             }
-            Precondition::Timing => match fired_any(tests, &["RG02", "RG12", "RG13"]) {
+            Precondition::Timing => match rules.fired(&["RG02", "RG12", "RG13"]) {
                 Some(rule) => (
                     Status::NotShown,
                     format!("`{p}`: {rule} fired, someone else has to act"),
@@ -552,7 +604,7 @@ fn preconditions(claims: &claims::Claims, tests: &[TestFacts]) -> (Status, Strin
                     format!("`{p}`: every exploit step is the same sender's own call"),
                 ),
             },
-            Precondition::PublicEntry => match fired_any(tests, &["RG01", "RG02"]) {
+            Precondition::PublicEntry => match rules.fired(&["RG01", "RG02"]) {
                 Some(rule) => (
                     Status::Contradicted,
                     format!("`{p}`: {rule} fired, the entry point was not open"),
@@ -704,6 +756,7 @@ mod tests {
             functions: ["open".to_string(), "frob".to_string()]
                 .into_iter()
                 .collect(),
+            value_types: Default::default(),
         };
         assert!(in_target(&index, "src/Vault.sol:open"));
         assert!(in_target(&index, "Vault.open"));

@@ -281,3 +281,213 @@ fn allow_without_parentheses_and_ignored_allows_are_counted() {
     assert_eq!(v["summary"]["suppressed"], 1);
     assert_eq!(v["summary"]["suppressions_ignored"], 1);
 }
+
+#[test]
+fn text_and_markdown_say_why_an_allow_comment_was_ignored() {
+    let untrusted = "allow comments in the repo under review are not policy";
+    let no_reason = "the allow comment gives no reason";
+    for format in ["text", "markdown"] {
+        let shown = |extra: &[&str]| {
+            let mut args = vec![
+                "check",
+                "tests/fixtures/suppress",
+                "--no-declaration",
+                "--no-config",
+                "--fail-on",
+                "never",
+                "--format",
+                format,
+            ];
+            args.extend(extra);
+            String::from_utf8(run(&root(), &args).stdout).unwrap()
+        };
+        let default = shown(&[]);
+        assert!(
+            default.contains(untrusted) && !default.contains("gives no reason"),
+            "{format}: {default}"
+        );
+        let trusted = shown(&["--trust-inline-allows"]);
+        assert!(
+            trusted.contains(no_reason) && !trusted.contains(untrusted),
+            "{format}: {trusted}"
+        );
+    }
+}
+
+#[test]
+fn markdown_does_not_say_pass_on_a_run_that_exits_non_zero_because_of_a_claim() {
+    let dir = project("markdown-claims");
+    std::fs::write(
+        dir.join("finding.md"),
+        "# Any user drains the vault\n\nThe attacker takes everything.\n",
+    )
+    .unwrap();
+    let markdown = |extra: &[&str]| {
+        let mut args = vec![
+            "check",
+            "--fail-on",
+            "never",
+            "--format",
+            "markdown",
+            "--report",
+            "finding.md",
+        ];
+        args.extend(extra);
+        let o = run(&dir, &args);
+        (o.status.code(), String::from_utf8(o.stdout).unwrap())
+    };
+    let (code, text) = markdown(&[]);
+    assert_eq!(code, Some(1));
+    assert!(text.lines().next().unwrap().ends_with(": FAIL"), "{text}");
+    assert!(text.contains("**Claims:** "), "{text}");
+    let (code, text) = markdown(&["--no-fail-on-claims"]);
+    assert_eq!(code, Some(0));
+    assert!(text.lines().next().unwrap().ends_with(": PASS"), "{text}");
+}
+
+#[test]
+fn markdown_names_every_file_it_could_not_parse() {
+    let dir = project("markdown-unparsed");
+    std::fs::write(
+        dir.join("test/Broken.t.sol"),
+        "contract Broken { function test_x() public { uint256 = ; } }\n",
+    )
+    .unwrap();
+    let o = run(
+        &dir,
+        &["check", "--format", "markdown", "--fail-on", "never"],
+    );
+    let text = String::from_utf8(o.stdout).unwrap();
+    assert!(text.contains("1 file could not be fully parsed"), "{text}");
+    assert!(text.contains("- `test/Broken.t.sol`: "), "{text}");
+}
+
+#[test]
+fn policy_from_the_checked_repo_is_refused_when_the_run_starts_somewhere_else() {
+    let repo = std::env::temp_dir().join(format!("rg-checked-repo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&repo);
+    std::fs::create_dir_all(repo.join("test")).unwrap();
+    let poc = repo.join("test/RG06_balance_injection.t.sol");
+    std::fs::copy(
+        root().join("tests/fixtures/bad/RG06_balance_injection.t.sol"),
+        &poc,
+    )
+    .unwrap();
+    std::fs::write(repo.join("realism-gate.toml"), "[rules]\nRG06 = \"off\"\n").unwrap();
+    std::fs::write(
+        repo.join("realism.yaml"),
+        "version: 1\nattacker:\n  identities: [attacker]\n",
+    )
+    .unwrap();
+    let git = Command::new("git")
+        .arg("-C")
+        .arg(&repo)
+        .args(["init", "-q"])
+        .status()
+        .unwrap();
+    assert!(git.success());
+
+    let elsewhere = project("policy-from-elsewhere");
+    for checked in [&repo, &repo.join("test"), &poc] {
+        for (flag, file) in [
+            ("--config", "realism-gate.toml"),
+            ("--declaration", "realism.yaml"),
+        ] {
+            let policy = repo.join(file);
+            let o = run(
+                &elsewhere,
+                &[
+                    "check",
+                    checked.to_str().unwrap(),
+                    flag,
+                    policy.to_str().unwrap(),
+                ],
+            );
+            assert_eq!(o.status.code(), Some(2), "{checked:?} {flag}");
+            let e = String::from_utf8_lossy(&o.stderr);
+            assert!(e.contains("inside the repo under review"), "{e}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&repo);
+}
+
+#[test]
+fn a_line_that_runs_in_set_up_and_in_the_exploit_is_judged_as_the_exploit() {
+    let dir = project("shared-line");
+    for f in ["RG06_balance_injection.t.sol", "RG11_unpinned_fork.t.sol"] {
+        std::fs::remove_file(dir.join("test").join(f)).unwrap();
+    }
+    let poc = |set_up: &str| {
+        format!(
+            r#"import {{Vault}} from "src/Vault.sol";
+contract T is Test {{
+  Vault vault; address attacker = makeAddr("attacker");
+  function setUp() public {{ vault = new Vault(address(1)); {set_up} }}
+  function _topUp() internal {{ deal(address(vault), 1_000 ether); }}
+  function test_drain() public {{
+    uint256 before = attacker.balance;
+    _topUp();
+    vm.prank(attacker);
+    vault.withdraw(1 ether);
+    assertGt(attacker.balance, before);
+  }}
+}}"#
+        )
+    };
+    for set_up in ["", "_topUp();"] {
+        std::fs::write(dir.join("test/T.t.sol"), poc(set_up)).unwrap();
+        let v = json(&dir, &["--no-config"]);
+        let f = v["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["rule"] == "RG06")
+            .unwrap_or_else(|| panic!("{v}"));
+        assert!(
+            f["message"].as_str().unwrap().contains("in the exploit"),
+            "{f}"
+        );
+        assert_eq!(
+            run(&dir, &["check", "--no-config"]).status.code(),
+            Some(1),
+            "setUp: {set_up:?}"
+        );
+    }
+}
+
+fn copy_with_line_endings(from: &Path, to: &Path, ending: &str) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let source = entry.unwrap().path();
+        let target = to.join(source.file_name().unwrap());
+        if source.is_dir() {
+            copy_with_line_endings(&source, &target, ending);
+        } else {
+            let text = std::fs::read_to_string(&source).unwrap();
+            let text = text.replace("\r\n", "\n").replace('\n', ending);
+            std::fs::write(target, text).unwrap();
+        }
+    }
+}
+
+#[test]
+fn a_crlf_checkout_gives_the_same_report_as_an_lf_checkout() {
+    let report = |name: &str, ending: &str, format: &str| {
+        let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+        let _ = std::fs::remove_dir_all(&dir);
+        copy_with_line_endings(&root().join("tests/fixtures"), &dir.join("t"), ending);
+        let out = Command::new(env!("CARGO_BIN_EXE_realism-gate"))
+            .args(["check", "t", "--no-config", "--no-declaration"])
+            .args(["--fail-on", "never", "--format", format])
+            .current_dir(&dir)
+            .output()
+            .expect("binary runs");
+        let _ = std::fs::remove_dir_all(&dir);
+        String::from_utf8(out.stdout).unwrap()
+    };
+    for format in ["json", "sarif"] {
+        let lf = report("line-endings-lf", "\n", format);
+        assert!(lf.contains("RG02"), "{format}: {lf}");
+        assert_eq!(lf, report("line-endings-crlf", "\r\n", format), "{format}");
+    }
+}

@@ -121,3 +121,102 @@ fn an_unreadable_commit_is_an_error() {
     assert!(!err.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+fn target(name: &str, files: &[(&str, &str)]) -> (PathBuf, String) {
+    let dir = std::env::temp_dir().join(format!("rg-cite-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    for (path, text) in files {
+        let path = dir.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    git(&dir, &["init", "-q"]);
+    git(&dir, &["add", "."]);
+    git(&dir, &["commit", "-q", "-m", "target"]);
+    (dir, "HEAD".to_string())
+}
+
+fn missing(index: cite::Index, poc: &str) -> Vec<String> {
+    let project = Project::from_sources(&[("test/Poc.t.sol", poc)]);
+    let options = Options {
+        citations: Some(index),
+        ..Options::default()
+    };
+    analyze(&project, None, &options)
+        .active()
+        .filter(|f| f.rule == "RG20")
+        .map(|f| f.message.clone())
+        .collect()
+}
+
+const TARGET_VAULT: &str = r#"struct Position { uint256 size; }
+type PoolId is bytes32;
+interface IOneLine { function peek() external view returns (uint256); }
+contract Vault {
+    enum Mode { Open, Closed }
+    uint256 public totalShares;
+    mapping(address => uint256) public balances;
+    function withdraw(uint256) external {}
+}
+"#;
+
+#[test]
+fn getters_value_types_and_the_pocs_own_code_are_not_missing_citations() {
+    let (dir, rev) = target("present", &[("src/Vault.sol", TARGET_VAULT)]);
+    let index = cite::load(&dir, &rev).unwrap();
+    let poc = r#"
+        import {Vault} from "src/Vault.sol";
+        contract Exploit { function pwn(Vault v) external { v.withdraw(1); } }
+        contract T {
+            Vault vault; Exploit exploit; IOneLine one;
+            Position position; PoolId id; Vault.Mode mode;
+            uint256[] seen;
+            function test_ok() public {
+                uint256 before = vault.totalShares();
+                exploit.pwn(vault);
+                seen.push(vault.balances(address(this)) + one.peek());
+                address(vault).call("");
+                assertLt(vault.totalShares(), before);
+            }
+        }
+    "#;
+    assert_eq!(missing(index, poc), Vec::<String>::new());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn invented_names_are_still_missing_next_to_real_getters() {
+    let (dir, rev) = target("invented", &[("src/Vault.sol", TARGET_VAULT)]);
+    let index = cite::load(&dir, &rev).unwrap();
+    let poc = r#"
+        contract T {
+            Vault vault; Treasury treasury;
+            function test_bad() public {
+                uint256 before = vault.totalDebt();
+                vault.withdraw(1);
+                assertLt(vault.totalDebt(), before);
+            }
+        }
+    "#;
+    let found = missing(index, poc);
+    assert!(found.iter().any(|m| m.contains("`totalDebt`")), "{found:?}");
+    assert!(found.iter().any(|m| m.contains("`Treasury`")), "{found:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_path_git_would_quote_and_a_forced_colour_do_not_hide_the_target() {
+    let (dir, rev) = target("quoted", &[("src/Tr\u{e9}sor.sol", TARGET_VAULT)]);
+    git(&dir, &["config", "color.ui", "always"]);
+    git(&dir, &["config", "color.grep", "always"]);
+    let index = cite::load(&dir, &rev).unwrap();
+    assert!(
+        index.files.contains("src/Tr\u{e9}sor.sol"),
+        "{:?}",
+        index.files
+    );
+    assert!(index.contracts.contains_key("Vault"));
+    let poc = "import {Vault} from \"src/Tr\u{e9}sor.sol\";\ncontract T { Vault v; function test_x() public { v.withdraw(1); } }";
+    assert_eq!(missing(index, poc), Vec::<String>::new());
+    let _ = std::fs::remove_dir_all(&dir);
+}

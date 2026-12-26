@@ -422,7 +422,7 @@ shows why a rule exists and how it can be wrong.
 | [RG19](docs/rules/RG19.md) `setup-hides-storage-write` | error | `setUp()` pranks as a role and writes storage |
 | [RG20](docs/rules/RG20.md) `missing-citation` | error | a cited path, contract or function is missing at `--target-commit` |
 
-`realism-gate explain RG15` prints why a rule exists and how it can be wrong. Each page under `docs/rules/` is generated from the catalog. Both `rules` and `explain` print the measured/unmeasured status per language: Rust and Anchor TypeScript use a held-out measurement on public **test suites**, not on PoCs, and Solidity uses only the fresh (out-of-sample) corpus. A rule with no fresh or held-out label prints `unmeasured`, never 100%. The Rust/Anchor TypeScript number must not be quoted as PoC precision; see [docs/precision.md](docs/precision.md).
+`realism-gate explain RG15` prints why a rule exists and how it can be wrong. Each page under `docs/rules/` is generated from the catalog. Both `rules` and `explain` print the measured/unmeasured status per language: Rust and Anchor TypeScript use labels on public Solana PoCs, made with the older 1.0.4 rules (the split was held out then and is in-sample for the current ones), and Solidity uses only the fresh (out-of-sample) corpus. A rule with no fresh or held-out label prints `unmeasured`, never 100%. The Rust/Anchor TypeScript number must not be quoted as the precision of the current rules; see [docs/precision.md](docs/precision.md).
 
 ## Usage
 

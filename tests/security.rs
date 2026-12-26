@@ -325,6 +325,41 @@ fn changed_since_lists_edited_and_untracked_files_and_skips_deleted_ones() {
 }
 
 #[test]
+fn changed_since_looks_inside_submodules_and_nested_checkouts() {
+    let root = scratch("cwd-nested");
+    let outer = root.join("repo");
+    let _ = repo(&outer);
+    let _ = repo(&outer.join("tracked"));
+    git(&outer, &["add", "tracked"]);
+    git(&outer, &["commit", "-q", "-m", "submodule"]);
+    let listed = || {
+        realism_gate::changed::files("HEAD", &outer)
+            .expect("listing")
+            .into_iter()
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(listed(), Vec::<String>::new());
+
+    std::fs::write(
+        outer.join("tracked/test/Poc.t.sol"),
+        format!("{POC}// edit\n"),
+    )
+    .unwrap();
+    assert_eq!(listed(), ["tracked/test/Poc.t.sol"]);
+
+    let _ = repo(&outer.join("untracked"));
+    assert_eq!(
+        listed(),
+        [
+            "tracked/test/Poc.t.sol",
+            "untracked/src/Vault.sol",
+            "untracked/test/Poc.t.sol"
+        ]
+    );
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+#[test]
 fn a_diff_external_in_the_working_tree_does_not_run_under_changed_since() {
     let root = scratch("cwd-external");
     let repo_dir = root.join("repo");
@@ -372,4 +407,96 @@ fn a_changed_since_ref_that_looks_like_an_option_is_refused() {
         "an option was read as a git argument"
     );
     let _ = std::fs::remove_dir_all(&root);
+}
+
+// ---------------------------------------------------------------- what check runs
+
+fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            rust_files(&path, out);
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+}
+
+#[test]
+fn only_the_git_wrapper_the_mcp_server_and_the_exec_crate_start_a_process() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut files = Vec::new();
+    rust_files(&root.join("src"), &mut files);
+    for krate in std::fs::read_dir(root.join("crates")).unwrap() {
+        rust_files(&krate.unwrap().path().join("src"), &mut files);
+    }
+    let mut starters: Vec<String> = files
+        .iter()
+        .filter(|f| {
+            let text = std::fs::read_to_string(f).unwrap();
+            let shipped = text.split("#[cfg(test)]").next().unwrap();
+            shipped.contains("Command::new(") || shipped.contains("process::Command")
+        })
+        .map(|f| sh_path(f.strip_prefix(root).unwrap()))
+        .collect();
+    starters.sort();
+    assert_eq!(
+        starters,
+        [
+            "crates/rg-exec/src/container.rs",
+            "crates/rg-exec/src/lib.rs",
+            "src/bin/realism-gate-mcp.rs",
+            "src/git.rs",
+        ]
+    );
+    let git_wrapper = std::fs::read_to_string(root.join("src/git.rs")).unwrap();
+    assert_eq!(git_wrapper.matches("Command::new(").count(), 1);
+    assert!(git_wrapper.contains("Command::new(\"git\")"));
+}
+
+fn every_file(dir: &Path, out: &mut std::collections::BTreeMap<String, Vec<u8>>) {
+    for entry in std::fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            every_file(&path, out);
+        } else {
+            out.insert(sh_path(&path), std::fs::read(&path).unwrap());
+        }
+    }
+}
+
+#[test]
+fn check_leaves_the_repository_byte_for_byte_as_it_was() {
+    let dir = scratch("read-only");
+    let checkout = dir.join("repo");
+    std::fs::create_dir_all(&checkout).unwrap();
+    let commit = repo(&checkout);
+    let mut before = std::collections::BTreeMap::new();
+    every_file(&checkout, &mut before);
+
+    let report = dir.join("report.json");
+    let out = realism_gate(
+        &checkout,
+        &[
+            "check",
+            "test",
+            "--format",
+            "json",
+            "--output",
+            report.to_str().unwrap(),
+            "--target",
+            ".",
+            "--target-commit",
+            &commit,
+            "--changed-since",
+            &commit,
+        ],
+    );
+    assert!(out.status.code().is_some_and(|c| c < 2), "{}", stderr(&out));
+    assert!(report.is_file());
+
+    let mut after = std::collections::BTreeMap::new();
+    every_file(&checkout, &mut after);
+    assert_eq!(before, after);
+    let _ = std::fs::remove_dir_all(&dir);
 }

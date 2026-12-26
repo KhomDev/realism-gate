@@ -1,15 +1,42 @@
 use realism_gate::verify_fix::trace::{Artifact, Report, TestReport, Verdict, read};
 use std::path::Path;
 
-fn recorded(poc: &str) -> Report {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/trace/forge-1.5.1");
-    let artifacts: Vec<Artifact> = std::fs::read_dir(dir.join("out"))
+fn recorded_artifacts() -> Vec<Artifact> {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/trace/forge-1.5.1/out");
+    std::fs::read_dir(dir)
         .unwrap()
         .map(|e| std::fs::read_to_string(e.unwrap().path()).unwrap())
         .map(|text| Artifact::from_json(&text).expect("a recorded artifact"))
-        .collect();
+        .collect()
+}
+
+fn recorded_with(poc: &str, artifacts: &[Artifact]) -> Report {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/trace/forge-1.5.1");
     let json = std::fs::read_to_string(dir.join(format!("{poc}.json"))).unwrap();
-    read(&json, &artifacts, &format!("test/{poc}.t.sol")).unwrap()
+    read(&json, artifacts, &format!("test/{poc}.t.sol")).unwrap()
+}
+
+fn recorded(poc: &str) -> Report {
+    recorded_with(poc, &recorded_artifacts())
+}
+
+#[test]
+fn the_order_the_file_system_lists_artifacts_in_does_not_change_the_report() {
+    let mut artifacts = recorded_artifacts();
+    let copies: Vec<Artifact> = artifacts
+        .iter()
+        .filter(|a| a.source.starts_with("src/"))
+        .map(|a| Artifact {
+            name: format!("{}Copy", a.name),
+            source: format!("src/copy/{}.sol", a.name),
+            ..a.clone()
+        })
+        .collect();
+    assert!(!copies.is_empty());
+    artifacts.extend(copies);
+    let listed = format!("{:?}", recorded_with("Fakes", &artifacts));
+    artifacts.reverse();
+    assert_eq!(listed, format!("{:?}", recorded_with("Fakes", &artifacts)));
 }
 
 fn test<'a>(report: &'a Report, name: &str) -> &'a TestReport {
@@ -423,6 +450,37 @@ fn the_dockerfile_is_printed_without_an_engine() {
         stdout.contains("FROM ghcr.io/foundry-rs/foundry:v1.5.1@sha256:"),
         "{stdout}"
     );
+}
+
+#[test]
+fn a_version_container_that_floods_its_output_is_removed_by_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let flood = dir.path().join("flood.txt");
+    std::fs::write(&flood, vec![b'x'; 2 * 1024 * 1024]).unwrap();
+    let engine = engine(dir.path(), "1.5.1-stable", QUIET, 0);
+    let script = std::fs::read_to_string(&engine).unwrap();
+    let (answer, floods) = if cfg!(windows) {
+        (
+            "echo forge Version: 1.5.1-stable",
+            format!("type \"{}\" 1>&2", flood.display()),
+        )
+    } else {
+        (
+            "echo 'forge Version: 1.5.1-stable'",
+            format!("cat '{}' >&2", flood.display()),
+        )
+    };
+    assert!(script.contains(answer));
+    std::fs::write(&engine, script.replace(answer, &floods)).unwrap();
+    let (code, _, stderr) = trace_cli(&engine, &["--poc", "test/Honest.t.sol"]);
+    assert_eq!(code, Some(2), "{stderr}");
+    let log = std::fs::read_to_string(dir.path().join("log.txt")).unwrap();
+    let started = log.lines().find(|l| l.contains("--version")).unwrap();
+    let name = started
+        .split_whitespace()
+        .find_map(|arg| arg.strip_prefix("--name="))
+        .unwrap_or_else(|| panic!("the version container has no name: {started}"));
+    assert!(log.contains(&format!("rm -f {name}")), "{log}");
 }
 
 #[test]

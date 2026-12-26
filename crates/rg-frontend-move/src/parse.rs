@@ -70,6 +70,57 @@ pub fn parse_source(source: &str) -> File {
     File { module, tests }
 }
 
+pub fn unbalanced_delimiter(source: &str) -> Option<String> {
+    let mut scan = Scan::new(source);
+    let mut open: Vec<(char, Pos)> = Vec::new();
+    while let Some(c) = scan.peek() {
+        let pos = scan.pos();
+        let closer = match c {
+            '/' if scan.starts_with("//") => {
+                scan.skip_line();
+                continue;
+            }
+            '/' if scan.starts_with("/*") => {
+                scan.skip_block_comment();
+                if !scan.src[..scan.i].ends_with("*/") {
+                    return Some(format!(
+                        "error: unclosed comment (line {}, column {})",
+                        pos.line, pos.col
+                    ));
+                }
+                continue;
+            }
+            '"' => {
+                scan.skip_string();
+                continue;
+            }
+            '{' => Some('}'),
+            '(' => Some(')'),
+            '[' => Some(']'),
+            '}' | ')' | ']' => {
+                if open.pop().is_none_or(|(expected, _)| expected != c) {
+                    return Some(format!(
+                        "error: unexpected `{c}` (line {}, column {})",
+                        pos.line, pos.col
+                    ));
+                }
+                None
+            }
+            _ => None,
+        };
+        if let Some(closer) = closer {
+            open.push((closer, pos));
+        }
+        scan.bump();
+    }
+    open.first().map(|(closer, pos)| {
+        format!(
+            "error: no closing `{closer}` for the delimiter opened at line {}, column {}",
+            pos.line, pos.col
+        )
+    })
+}
+
 struct Scan<'a> {
     src: &'a str,
     i: usize,

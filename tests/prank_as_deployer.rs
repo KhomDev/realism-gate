@@ -114,3 +114,72 @@ contract PocTest is Test {
     let found: Vec<_> = report.active().filter(|f| f.rule == "RG02").collect();
     assert!(found.is_empty(), "{found:?}");
 }
+
+#[test]
+fn a_prank_that_set_up_leaves_active_is_a_step_of_the_exploit() {
+    let owner = "address owner = makeAddr(\"owner\"); v = new Vault();";
+    for (set_up, exploit) in [
+        ("vm.startPrank(owner);", "v.sweep(attacker);"),
+        ("vm.prank(owner);", "v.sweep(attacker);"),
+    ] {
+        for found in both(&format!("{owner} {set_up}"), exploit) {
+            assert_eq!(found.len(), 1, "{set_up}: {found:?}");
+            assert!(found[0].contains("`owner`"), "{}", found[0]);
+        }
+    }
+    for (set_up, exploit) in [
+        (
+            "vm.startPrank(owner); v.deposit(); vm.stopPrank();",
+            "v.sweep(attacker);",
+        ),
+        ("vm.prank(owner); v.deposit();", "v.sweep(attacker);"),
+        (
+            "vm.startPrank(owner); v.deposit();",
+            "vm.stopPrank(); vm.prank(attacker); v.sweep(attacker);",
+        ),
+        (
+            "vm.startPrank(owner); v.deposit();",
+            "vm.startPrank(attacker); v.sweep(attacker);",
+        ),
+        ("vm.startPrank(attacker);", "v.sweep(attacker);"),
+    ] {
+        for found in both(&format!("{owner} {set_up}"), exploit) {
+            assert!(found.is_empty(), "{set_up} {exploit}: {found:?}");
+        }
+    }
+}
+
+#[test]
+fn giving_ownership_away_after_the_exploit_does_not_hide_the_deployer() {
+    let rg03 = |body: &str| {
+        let src = format!(
+            r#"pragma solidity ^0.8.20;
+import "forge-std/Test.sol";
+import "../src/Vault.sol";
+contract PocTest is Test {{
+  Vault vault; address attacker = makeAddr("attacker"); address user = makeAddr("user");
+  function setUp() public {{ vault = new Vault(); }}
+  function test_drain() public {{
+    uint256 b = attacker.balance;
+    {body}
+    assertGt(attacker.balance, b);
+  }}
+}}
+"#
+        );
+        let project = Project::from_sources(&[("test/Poc.t.sol", &src)]);
+        analyze(&project, None, &Options::default())
+            .active()
+            .filter(|f| f.rule == "RG03")
+            .count()
+    };
+    assert_eq!(rg03("vault.sweep(attacker);"), 1);
+    assert_eq!(
+        rg03("vault.sweep(attacker); vault.transferOwnership(user);"),
+        1
+    );
+    assert_eq!(
+        rg03("vault.transferOwnership(user); vault.sweep(attacker);"),
+        0
+    );
+}

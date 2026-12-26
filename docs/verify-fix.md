@@ -17,7 +17,7 @@ only way to fix the bug.
 | `--patched DIR` | — | a directory that already holds the patched sources; conflicts with `--patch` |
 | `--match-test REGEX` | — | passed to `forge test --match-test` |
 | `--forge PATH` | `forge` on `PATH` | the forge binary to run; name the full path when a wrapper or a version manager hides it |
-| `--root DIR` | the current directory | the project to copy when `--patch` is used. With `--patched`, the unpatched side is the project in the current directory |
+| `--root DIR` | the current directory | the unpatched project, for `--patch` and for `--patched` |
 | `--sandbox` | off | attest that this process is confined (container, `ffi` off, network only to the pinned RPC); conflicts with `--allow-host` |
 | `--allow-host` | off | run forge on this host anyway; `ffi = true` is still refused |
 
@@ -30,14 +30,20 @@ after it, decide the result.
    pass. If it fails, the command reports that the bug did not reproduce. A
    later failure on the patched tree is not a fix.
 2. Apply the patch to a second copy, or copy `--patched`, and run the same
-   test. The PoC must fail.
+   test. The PoC must fail. A PoC file that differs between the two trees (line
+   endings aside) is refused, because a changed test can fail without any fix.
 
 The verdict is the JSON document forge writes to stdout, plus the process exit
 code. Those two have to agree. A log line, including one that contains the
 text `"success": false`, is not read as a result.
 
-A compile error, or JSON with no test result, is a failure to run the PoC.
-It is not a failed PoC and it is not a fix.
+A compile error, a `setUp()` or constructor that reverts on the patched tree, or
+JSON with no test result is a failure to run the PoC. It is not a failed PoC and
+it is not a fix: the command exits 2.
+
+When the file has more than one test, one failure on the patched tree is enough
+for "the fix holds". The output names the tests that failed; check that the
+exploit is one of them, or select it with `--match-test`.
 
 ## Bounded runs
 
@@ -76,7 +82,7 @@ forge does not run. The tree you started with is not modified.
 Three more limits apply. A patch that creates or changes a symbolic link (mode
 `120000`) is refused, because `git apply` would create a link whose target is
 not checked. A symbolic link in the project is not copied, and a patch aimed at
-it writes only inside the copy; `src/verify_fix.rs` has the test. A patch larger
+it writes only inside the copy; `crates/rg-exec/src/lib.rs` has the test. A patch larger
 than 8 MiB is refused before it is read. Windows drive prefixes, the verbatim
 prefix (two backslashes, a question mark, a backslash) and UNC paths are refused
 like absolute paths.

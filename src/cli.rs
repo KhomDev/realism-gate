@@ -738,16 +738,16 @@ fn check(args: CheckArgs) -> Result<ExitCode, String> {
     }
     let (project, fragment_input) = load_project(&files, &cwd, args.fragment, &paths)?;
 
-    let policy_root = policy_root(&cwd);
+    let policy_roots = policy_roots(&cwd, &paths);
     let mut ignored_policy = Vec::new();
     let decl_path = match (&args.declaration, args.no_declaration) {
         (Some(p), _) => {
-            ensure_outside(p, &policy_root, "--declaration")?;
+            ensure_outside(p, &policy_roots, "--declaration")?;
             Some(p.clone())
         }
         (None, false) if Path::new(declaration::FILE_NAME).is_file() => {
             let p = PathBuf::from(declaration::FILE_NAME);
-            if is_inside(&p, &policy_root) {
+            if containing_root(&p, &policy_roots).is_some() {
                 let note = format!(
                     "{} is inside the repo under review and was not applied",
                     declaration::FILE_NAME
@@ -823,12 +823,12 @@ fn check(args: CheckArgs) -> Result<ExitCode, String> {
 
     let config_path = match (&args.config, args.no_config) {
         (Some(p), _) => {
-            ensure_outside(p, &policy_root, "--config")?;
+            ensure_outside(p, &policy_roots, "--config")?;
             Some(p.clone())
         }
         (None, false) if Path::new(config::FILE_NAME).is_file() => {
             let p = PathBuf::from(config::FILE_NAME);
-            if is_inside(&p, &policy_root) {
+            if containing_root(&p, &policy_roots).is_some() {
                 let note = format!(
                     "{} is inside the repo under review and was not applied",
                     config::FILE_NAME
@@ -924,16 +924,25 @@ fn check(args: CheckArgs) -> Result<ExitCode, String> {
         None => None,
     };
     let loaded_claims = claims::resolve(args.report.as_deref(), args.claims.as_deref(), &cwd)?;
-    if let Some(loaded) = &loaded_claims {
+    if let Some(resolved) = &loaded_claims {
+        // --changed-since limits which findings are printed. A claim about the
+        // PoC is judged on the whole PoC, or an unchanged PoC reads as clean.
+        let unlimited = opts.only_files.is_some().then(|| {
+            let opts = Options {
+                only_files: None,
+                ..opts.clone()
+            };
+            engine::analyze(&project, loaded.as_ref(), &opts)
+        });
         let table = bind::bind(
             &project,
-            &report,
-            loaded,
+            unlimited.as_ref().unwrap_or(&report),
+            resolved,
             citations.as_ref(),
             decl.as_ref(),
             &opts,
         );
-        report.claim_binding = Some(loaded.binding);
+        report.claim_binding = Some(resolved.binding);
         report.claims = Some(table);
     }
     if (args.card.is_some() || args.card_json.is_some()) && loaded_claims.is_none() {
@@ -958,7 +967,9 @@ fn check(args: CheckArgs) -> Result<ExitCode, String> {
         ),
         Format::Json => render::json::render(&report),
         Format::Sarif => render::sarif::render(&report),
-        Format::Markdown => render::markdown::render(&report, args.fail_on.level()),
+        Format::Markdown => {
+            render::markdown::render(&report, args.fail_on.level(), args.no_fail_on_claims)
+        }
     };
     match &args.output {
         Some(path) => {
@@ -1104,8 +1115,32 @@ fn mutate_cmd(args: MutateArgs) -> Result<ExitCode, String> {
     Ok(ExitCode::SUCCESS)
 }
 
-fn policy_root(cwd: &Path) -> PathBuf {
-    let out = crate::git::command(cwd)
+fn policy_roots(cwd: &Path, checked: &[PathBuf]) -> Vec<PathBuf> {
+    let mut roots = vec![git_toplevel(cwd).unwrap_or_else(|| cwd.to_path_buf())];
+    for path in checked {
+        let is_dir = path.is_dir();
+        let dir = if is_dir {
+            path.as_path()
+        } else {
+            match path.parent() {
+                Some(parent) if !parent.as_os_str().is_empty() => parent,
+                _ => cwd,
+            }
+        };
+        let root = git_toplevel(dir).or_else(|| is_dir.then(|| dir.to_path_buf()));
+        if let Some(root) = root.filter(|r| !roots.contains(r)) {
+            roots.push(root);
+        }
+    }
+    roots
+}
+
+fn containing_root<'a>(path: &Path, roots: &'a [PathBuf]) -> Option<&'a PathBuf> {
+    roots.iter().find(|root| is_inside(path, root))
+}
+
+fn git_toplevel(dir: &Path) -> Option<PathBuf> {
+    let out = crate::git::command(dir)
         .args(["rev-parse", "--show-toplevel"])
         .output();
     if let Ok(out) = out
@@ -1114,10 +1149,10 @@ fn policy_root(cwd: &Path) -> PathBuf {
         let text = String::from_utf8_lossy(&out.stdout);
         let text = text.trim();
         if !text.is_empty() {
-            return PathBuf::from(text);
+            return Some(PathBuf::from(text));
         }
     }
-    cwd.to_path_buf()
+    None
 }
 
 fn is_inside(path: &Path, root: &Path) -> bool {
@@ -1194,6 +1229,7 @@ fn fs_is_case_insensitive(root: &Path) -> bool {
         return match std::fs::symlink_metadata(ancestor.with_file_name(flipped)) {
             Ok(_) => true,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => false,
+            // Unknown counts as insensitive: a wrong "outside" would accept the repo's own policy.
             Err(_) => true,
         };
     }
@@ -1220,8 +1256,8 @@ fn flip_ascii_case(name: &str) -> Option<String> {
     flipped.then_some(out)
 }
 
-fn ensure_outside(path: &Path, root: &Path, flag: &str) -> Result<(), String> {
-    if is_inside(path, root) {
+fn ensure_outside(path: &Path, roots: &[PathBuf], flag: &str) -> Result<(), String> {
+    if let Some(root) = containing_root(path, roots) {
         Err(format!(
             "{flag} {} is inside the repo under review ({}). Policy has to live outside that tree: the repo being checked cannot turn rules off, silence a finding, or supply realism.yaml.",
             path.display(),

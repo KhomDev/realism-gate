@@ -30,7 +30,7 @@ pub struct Options {
 }
 
 impl Options {
-    fn enabled(&self, rule: &str) -> bool {
+    pub fn enabled(&self, rule: &str) -> bool {
         (self.only.is_empty() || self.only.contains(rule)) && !self.skip.contains(rule)
     }
 
@@ -90,6 +90,20 @@ pub fn analyze(
         if let Some(existing) = merged.get_mut(&k) {
             if !test.is_empty() && !existing.tests.iter().any(|t| t == test) {
                 existing.tests.push(test.to_string());
+            }
+            // One line can run in setUp() and again in the exploit. The finding
+            // keeps the worse reading, not whichever came first.
+            if raw.severity > existing.raised {
+                let forced = opts.severity.get(info.id).copied();
+                existing.raised = raw.severity;
+                existing.gate = forced.unwrap_or(raw.severity);
+                existing.severity = forced.unwrap_or(rules::measured::shipped(
+                    info.id,
+                    rules::measured::lang_key(lang, &existing.file),
+                    raw.severity,
+                ));
+                existing.message = raw.message;
+                existing.evidence = raw.evidence;
             }
             return;
         }

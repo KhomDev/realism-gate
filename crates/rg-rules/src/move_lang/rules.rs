@@ -53,13 +53,24 @@ fn looks_like_attacker(text: &str) -> bool {
 
 fn looks_privileged(text: &str) -> bool {
     let lower = text.to_ascii_lowercase();
-    if lower.contains("@0x1") || lower.contains("@0x0") || lower.contains("aptos_framework") {
+    if names_zero_or_framework_address(&lower) || lower.contains("aptos_framework") {
         return true;
     }
     role_word(text).is_some()
         || text
             .split(|c: char| !c.is_ascii_alphanumeric())
             .any(|w| role_word(w).is_some())
+}
+
+fn names_zero_or_framework_address(lowercase: &str) -> bool {
+    lowercase.split("@0x").skip(1).any(|rest| {
+        let digits: String = rest
+            .chars()
+            .filter(|c| *c != '_')
+            .take_while(char::is_ascii_hexdigit)
+            .collect();
+        !digits.is_empty() && matches!(digits.trim_start_matches('0'), "" | "1")
+    })
 }
 
 fn sender_of(test: &TestFn, index: usize) -> Option<&Call> {

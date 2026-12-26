@@ -22,7 +22,9 @@ A tool that checks proofs should be exact about what it does not check.
 ## It reads Solidity, not the toolchain
 
 - Fork settings in `foundry.toml` or on the command line are invisible, so a
-  fork pinned there still trips RG11. Use an `allow` comment.
+  fork pinned there still trips RG11. The operator can turn the rule down with
+  `--severity RG11=note`, or a config file outside the repo under review. An
+  `allow` comment counts only with `--trust-inline-allows`.
 - Code in other contracts the test calls externally is not followed. An
   assertion inside an external helper contract does not count for RG08.
 - `invariant_*` and stateful fuzz entry points are not checked.
@@ -78,11 +80,13 @@ A tool that checks proofs should be exact about what it does not check.
 - Cluster settings (`solana-test-validator --clone`, a snapshot) are
   invisible, as `foundry.toml` is for Solidity.
 - RG07 is not checked: Solana harnesses have no call mocking.
-- Precision on public Solana PoCs is measured in `eval/solana-poc/`: the tool
-  reads 1 of 12 judged contest PoCs (fragments, scripts and unit tests that
-  drive no harness are not read) and 72 of 82 exploit-by-construction PoCs; the
-  identity rules (RG01, RG02, RG04, RG06) are mostly wrong on PoCs
-  ([precision](precision.md#rust-solana-and-anchor-typescript-tests)).
+- Precision on public Solana PoCs is measured in `eval/solana-poc/` with the
+  1.0.4 rules: that version read 1 of 12 judged contest PoCs and 72 of 82
+  exploit-by-construction PoCs, and its identity rules (RG01, RG02, RG04, RG06)
+  were mostly wrong on PoCs. Since 1.2.0 fragments, scripts and direct calls
+  into program code are read too: 6 of the same 12, and 25 of 28 on a second,
+  fresh set ([precision](precision.md#status-of-the-re-measurement)). The
+  current rules have no labelled precision.
 
 ## In Anchor TypeScript tests
 
@@ -106,11 +110,13 @@ A tool that checks proofs should be exact about what it does not check.
 - Assertions are chai's `assert` and `expect`, node's `assert` and jest's
   `expect`. `should`-style assertions and custom assertion helpers outside
   `tests/` are not recognised.
-- Precision on public Solana PoCs is measured in `eval/solana-poc/`: the tool
-  reads 1 of 12 judged contest PoCs (fragments, scripts and unit tests that
-  drive no harness are not read) and 72 of 82 exploit-by-construction PoCs; the
-  identity rules (RG01, RG02, RG04, RG06) are mostly wrong on PoCs
-  ([precision](precision.md#rust-solana-and-anchor-typescript-tests)).
+- Precision on public Solana PoCs is measured in `eval/solana-poc/` with the
+  1.0.4 rules: that version read 1 of 12 judged contest PoCs and 72 of 82
+  exploit-by-construction PoCs, and its identity rules (RG01, RG02, RG04, RG06)
+  were mostly wrong on PoCs. Since 1.2.0 fragments, scripts and direct calls
+  into program code are read too: 6 of the same 12, and 25 of 28 on a second,
+  fresh set ([precision](precision.md#status-of-the-re-measurement)). The
+  current rules have no labelled precision.
 
 ## Economic rules (RG15-RG18)
 

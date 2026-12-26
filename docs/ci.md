@@ -70,11 +70,11 @@ What it does on every run:
 | `fail-on` | `error` | `none`, `note`, `warn` or `error`. |
 | `comment` | `true` | Keep one PR comment with the results. |
 | `sarif` | `false` | Also upload SARIF to code scanning (needs `security-events: write`). |
-| `declaration` | `""` | A `realism.yaml`; empty means `./realism.yaml` if present. |
+| `declaration` | `""` | A `realism.yaml` outside the checkout, for example one the workflow writes to `$RUNNER_TEMP`. A file inside the checkout is refused, and `./realism.yaml` is not applied. |
 | `report` | `""` | Path to the finding. Enables the claim table in the log and the evidence card. |
 | `claims` | `""` | A `claims.yaml`. Empty means `claims.yaml` next to the report, then the report's front matter, then heuristics (labelled inferred). |
 | `card` | `false` | Write the evidence card (Markdown and JSON) into the run's output directory; needs `report` or `claims`. |
-| `args` | `""` | Extra arguments for `realism-gate check`, e.g. `--config ci/realism-gate.toml` or `--no-fail-on-claims`. |
+| `args` | `""` | Extra arguments for `realism-gate check`, e.g. `--severity RG11=note` or `--no-fail-on-claims`. A `--config` file inside the checkout is refused. |
 | `github-token` | `github.token` | Used for the comment and to fetch the base commit. |
 | `verify-attestation` | `true` | Verify the downloaded archive's build provenance with `gh attestation verify` before running it. Fails closed if `gh` is missing or verification fails. |
 | `binary` | `""` | For testing the action: run this binary instead of downloading one. No attestation applies. |
@@ -93,8 +93,9 @@ card's two paths. They are set when the action fails the job too; read them
 from a step that runs anyway (`if: always()`, or `continue-on-error: true` on
 the action).
 
-The PR comment and the job summary use the Markdown format, which is the rule
-findings. The claim table is printed in the job log, is in the JSON report
+The PR comment and the job summary use the Markdown format: the verdict of the
+run, the rule findings and the claim table's outcome line. The claim table
+itself is printed in the job log, is in the JSON report
 (`claims`), and is the evidence card when `card` is on. A claim failure does
 set the exit code even when `fail-on: none`; add `--no-fail-on-claims` to
 `args` only if the workflow scores the table itself.

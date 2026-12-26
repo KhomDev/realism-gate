@@ -31,7 +31,7 @@ inputs:
     required: false
     default: "false"
   declaration:
-    description: Path to a realism.yaml. Empty means ./realism.yaml if it exists.
+    description: Path to a realism.yaml outside the checkout. A file inside the checkout is refused, and ./realism.yaml is not applied.
     required: false
     default: ""
   report:

@@ -169,7 +169,7 @@ pub fn privileged_step_in_exploit(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     let mut hits: BTreeMap<String, Hit> = BTreeMap::new();
     let deployed = deployed_under_prank(ctx);
     for &(i, arg) in &ctx.switches {
-        if !ctx.trace.ops[i].phase.is_exploit() {
+        if !ctx.trace.ops[i].phase.is_exploit() && !still_active_in_the_test(ctx, arg) {
             continue;
         }
         let k = key(arg);
@@ -235,6 +235,14 @@ pub fn privileged_step_in_exploit(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
         });
     }
     helper_contract_pranks(ctx, out);
+}
+
+fn still_active_in_the_test(ctx: &Ctx<'_, '_>, set_up_prank: &Expr) -> bool {
+    ctx.trace.ops.iter().enumerate().any(|(i, op)| {
+        op.phase == Phase::Test
+            && matches!(ctx.senders[i], Some(Sender::Switched(e)) if std::ptr::eq(e, set_up_prank))
+            && op.call().is_some_and(|c| !is_read_method(&c.method))
+    })
 }
 
 struct Deployed {
@@ -592,6 +600,7 @@ pub fn deployer_is_attacker(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
     let ops = &ctx.trace.ops;
     // key -> deployed type, for contracts deployed by the test contract.
     let mut owned: BTreeMap<String, String> = BTreeMap::new();
+    let mut handed_over_at: BTreeMap<String, usize> = BTreeMap::new();
     let mut last_deploy: Option<(usize, String)> = None;
     for (i, op) in ops.iter().enumerate() {
         match &op.kind {
@@ -604,7 +613,7 @@ pub fn deployer_is_attacker(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
                     && HANDOVER_METHODS.contains(&c.method.as_str())
                     && let Some(r) = c.receiver
                 {
-                    owned.remove(&key(r));
+                    handed_over_at.entry(key(r)).or_insert(i);
                 }
             }
             OpKind::Assign {
@@ -630,7 +639,10 @@ pub fn deployer_is_attacker(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
                 // `new Vault(owner)`: the constructor hands control to a role.
                 let deploy = ops[*d].call().expect("deploy op is a call");
                 let handed = deploy.args.iter().any(|a| env.privileged_expr(a).is_some());
-                if !handed {
+                handed_over_at.remove(target);
+                if handed {
+                    owned.remove(target);
+                } else {
                     owned.insert(target.clone(), t);
                 }
             }
@@ -657,6 +669,9 @@ pub fn deployer_is_attacker(ctx: &Ctx<'_, '_>, out: &mut Vec<Raw>) {
         let Some(r) = c.receiver else { continue };
         let rk = key(r);
         if !owned.contains_key(&rk) || !matches!(ctx.senders[i], Some(Sender::This)) {
+            continue;
+        }
+        if handed_over_at.get(&rk).is_some_and(|at| *at <= i) {
             continue;
         }
         targets.insert(rk);

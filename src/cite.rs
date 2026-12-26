@@ -15,7 +15,10 @@ pub struct Index {
     pub files: BTreeSet<String>,
     pub contracts: BTreeMap<String, BTreeSet<String>>,
     pub functions: BTreeSet<String>,
+    pub value_types: BTreeSet<String>,
 }
+
+const DEFINITION_LINE: &str = r"^[[:space:]]*(abstract[[:space:]]+)?(contract|interface|library|function|struct|enum|type)[[:space:]]+[A-Za-z_$][A-Za-z0-9_$]*|(^|[^A-Za-z0-9_$])public([[:space:]].*)?[[:space:]][A-Za-z_$][A-Za-z0-9_$]*[[:space:]]*(=|;)";
 
 pub fn load(root: &Path, commit: &str) -> Result<Index, String> {
     if commit.trim().is_empty() || commit.starts_with('-') {
@@ -26,19 +29,21 @@ pub fn load(root: &Path, commit: &str) -> Result<Index, String> {
         &["rev-parse", "--verify", &format!("{commit}^{{commit}}")],
     )?;
     let commit = commit.trim().to_string();
-    let listing = git(root, &["ls-tree", "-r", "--name-only", &commit])?;
+    let listing = git(root, &["ls-tree", "-r", "-z", "--name-only", &commit])?;
     let files = listing
-        .lines()
-        .map(|l| l.trim().replace('\\', "/"))
+        .split('\0')
+        .map(|l| l.replace('\\', "/"))
         .filter(|l| !l.is_empty())
         .collect();
     let grep = crate::git::command(root)
         .args([
             "grep",
+            "--no-color",
+            "--no-column",
             "-I",
             "-n",
             "-E",
-            r"^[[:space:]]*(abstract[[:space:]]+)?(contract|interface|library|function)[[:space:]]+[A-Za-z_][A-Za-z0-9_]*",
+            DEFINITION_LINE,
             &commit,
             "--",
             "*.sol",
@@ -55,12 +60,13 @@ pub fn load(root: &Path, commit: &str) -> Result<Index, String> {
             String::from_utf8_lossy(&grep.stderr).trim()
         ));
     };
-    let (contracts, functions) = parse_defs(&grep_text);
+    let defs = parse_defs(&grep_text);
     Ok(Index {
         commit,
         files,
-        contracts,
-        functions,
+        contracts: defs.contracts,
+        functions: defs.functions,
+        value_types: defs.value_types,
     })
 }
 
@@ -80,9 +86,27 @@ fn git(root: &Path, args: &[&str]) -> Result<String, String> {
     }
 }
 
-fn parse_defs(text: &str) -> (BTreeMap<String, BTreeSet<String>>, BTreeSet<String>) {
-    let mut contracts: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
-    let mut functions = BTreeSet::new();
+#[derive(Default)]
+struct Definitions {
+    contracts: BTreeMap<String, BTreeSet<String>>,
+    functions: BTreeSet<String>,
+    value_types: BTreeSet<String>,
+}
+
+impl Definitions {
+    fn add_function(&mut self, contract: Option<&String>, name: String) {
+        if let Some(contract) = contract {
+            self.contracts
+                .entry(contract.clone())
+                .or_default()
+                .insert(name.clone());
+        }
+        self.functions.insert(name);
+    }
+}
+
+fn parse_defs(text: &str) -> Definitions {
+    let mut defs = Definitions::default();
     let mut current: BTreeMap<String, String> = BTreeMap::new();
     for line in text.lines() {
         let mut parts = line.splitn(4, ':');
@@ -94,15 +118,42 @@ fn parse_defs(text: &str) -> (BTreeMap<String, BTreeSet<String>>, BTreeSet<Strin
         let content = content.trim();
         if let Some(name) = def_name(content, &["contract", "interface", "library"]) {
             current.insert(path.to_string(), name.clone());
-            contracts.entry(name).or_default();
-        } else if let Some(name) = def_name(content, &["function"]) {
-            functions.insert(name.clone());
-            if let Some(contract) = current.get(path) {
-                contracts.entry(contract.clone()).or_default().insert(name);
+            defs.contracts.entry(name).or_default();
+        }
+        let contract = current.get(path);
+        for member in content.split_inclusive(['{', '}', ';']) {
+            if let Some(name) =
+                def_name(member, &["function"]).or_else(|| public_getter_name(member))
+            {
+                defs.add_function(contract, name);
+            } else if let Some(name) = def_name(member, &["struct", "enum", "type"]) {
+                defs.value_types.insert(name);
             }
         }
     }
-    (contracts, functions)
+    defs
+}
+
+fn public_getter_name(member: &str) -> Option<String> {
+    if ["//", "/*", "*"]
+        .iter()
+        .any(|c| member.trim_start().starts_with(c))
+    {
+        return None;
+    }
+    let words = member.split_whitespace();
+    let after = words.skip_while(|w| *w != "public").skip(1);
+    let declared = after.collect::<Vec<_>>().join(" ");
+    let end = declared.find(['=', ';'])?;
+    let name = declared[..end]
+        .trim_end()
+        .rsplit(|c: char| !is_identifier_char(c))
+        .next()?;
+    (!name.is_empty()).then(|| name.to_string())
+}
+
+fn is_identifier_char(c: char) -> bool {
+    c.is_ascii_alphanumeric() || c == '_' || c == '$'
 }
 
 fn def_name(content: &str, kinds: &[&str]) -> Option<String> {
@@ -115,10 +166,7 @@ fn def_name(content: &str, kinds: &[&str]) -> Option<String> {
         return None;
     }
     let raw = words.next()?;
-    let name: String = raw
-        .chars()
-        .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
-        .collect();
+    let name: String = raw.chars().take_while(|c| is_identifier_char(*c)).collect();
     if name.is_empty() { None } else { Some(name) }
 }
 
@@ -152,11 +200,40 @@ const SKIP_METHODS: &[&str] = &[
     "getOwner",
 ];
 
+const LANGUAGE_AND_FORGE_STD_MEMBERS: &[&str] = &[
+    "call",
+    "delegatecall",
+    "staticcall",
+    "send",
+    "push",
+    "pop",
+    "target",
+    "sig",
+    "with_key",
+    "with_calldata",
+    "depth",
+    "enable_packed_slots",
+    "find",
+    "checked_write",
+    "checked_write_int",
+];
+
 fn import_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     RE.get_or_init(|| {
         Regex::new(r#"(?m)import\s+(?:[^;"']*\s+from\s+)?["']([^"']+)["']"#).expect("import")
     })
+}
+
+fn declares_value_type(project: &Project, name: &str) -> bool {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let declaration = RE.get_or_init(|| {
+        Regex::new(r"\b(?:struct|enum|type)\s+([A-Za-z_$][A-Za-z0-9_$]*)").expect("value type")
+    });
+    project
+        .units
+        .iter()
+        .any(|u| declaration.captures_iter(&u.source).any(|c| &c[1] == name))
 }
 
 fn vendor_import(path: &str) -> bool {
@@ -176,6 +253,14 @@ fn path_exists(index: &Index, cited: &str) -> bool {
             .files
             .iter()
             .any(|f| f == &cited || f.ends_with(&format!("/{cited}")))
+}
+
+fn function_defined_in_project(project: &Project, name: &str) -> bool {
+    project.units.iter().any(|u| {
+        u.contracts.iter().any(|c| {
+            c.functions.iter().any(|f| f.name == name) || c.vars.iter().any(|v| v.name == name)
+        })
+    })
 }
 
 fn defined_in_project(project: &Project, name: &str) -> bool {
@@ -295,6 +380,7 @@ pub fn check(project: &Project, index: &Index) -> Vec<Raw> {
                     require_function(
                         FnQuery {
                             index,
+                            project,
                             env: &env,
                             unit: op.unit,
                             pos: op.pos,
@@ -333,7 +419,12 @@ fn require_type(q: TypeQuery<'_>, seen: &mut BTreeSet<(usize, String)>, out: &mu
     {
         return;
     }
-    if q.index.contracts.contains_key(q.name) || !seen.insert((q.unit, q.name.to_string())) {
+    let innermost = q.name.rsplit('.').next().unwrap_or(q.name);
+    if q.index.contracts.contains_key(q.name)
+        || q.index.value_types.contains(innermost)
+        || declares_value_type(q.project, innermost)
+        || !seen.insert((q.unit, q.name.to_string()))
+    {
         return;
     }
     out.push(Raw {
@@ -352,6 +443,7 @@ fn require_type(q: TypeQuery<'_>, seen: &mut BTreeSet<(usize, String)>, out: &mu
 
 struct FnQuery<'a> {
     index: &'a Index,
+    project: &'a Project,
     env: &'a Env<'a>,
     unit: usize,
     pos: Pos,
@@ -361,7 +453,11 @@ struct FnQuery<'a> {
 }
 
 fn require_function(q: FnQuery<'_>, seen: &mut BTreeSet<(usize, u32, String)>, out: &mut Vec<Raw>) {
-    if SKIP_METHODS.contains(&q.method) || q.index.functions.contains(q.method) {
+    if SKIP_METHODS.contains(&q.method)
+        || LANGUAGE_AND_FORGE_STD_MEMBERS.contains(&q.method)
+        || q.index.functions.contains(q.method)
+        || function_defined_in_project(q.project, q.method)
+    {
         return;
     }
     if q.method.starts_with("assert") || q.method.starts_with("expect") {
@@ -406,9 +502,34 @@ mod tests {
     #[test]
     fn definitions_are_grouped_by_contract() {
         let text = "abc:src/Vault.sol:1:contract Vault {\nabc:src/Vault.sol:4:    function withdraw(uint256) external {}\nabc:src/Vault.sol:8:interface I {\n";
-        let (contracts, functions) = parse_defs(text);
-        assert!(functions.contains("withdraw"));
-        assert!(contracts["Vault"].contains("withdraw"));
-        assert!(contracts.contains_key("I"));
+        let defs = parse_defs(text);
+        assert!(defs.functions.contains("withdraw"));
+        assert!(defs.contracts["Vault"].contains("withdraw"));
+        assert!(defs.contracts.contains_key("I"));
+    }
+
+    #[test]
+    fn a_public_state_variable_is_a_getter_and_an_ordinary_line_is_not() {
+        for (line, name) in [
+            ("uint256 public totalShares;", "totalShares"),
+            ("IERC20 public immutable asset;", "asset"),
+            ("uint256 public constant MAX = 1e18;", "MAX"),
+            ("mapping(address => uint256) public balances;", "balances"),
+            ("uint256 public override(A, B) total;", "total"),
+            ("uint256[] public list; // the list", "list"),
+        ] {
+            let defs = parse_defs(&format!("abc:src/V.sol:2:    {line}"));
+            let found: Vec<&str> = defs.functions.iter().map(String::as_str).collect();
+            assert_eq!(found, [name], "{line}");
+        }
+        for line in [
+            "// made public by drain;",
+            "//made public by drain;",
+            "uint256 internal hidden;",
+            "constructor() public { x = 1; }",
+        ] {
+            let defs = parse_defs(&format!("abc:src/V.sol:2:    {line}"));
+            assert!(defs.functions.is_empty(), "{line}: {:?}", defs.functions);
+        }
     }
 }

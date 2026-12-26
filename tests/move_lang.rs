@@ -89,3 +89,61 @@ fn move_fixtures() {
     let report = analyze(&project, None, &Options::default());
     assert!(report.active().next().is_none(), "{:?}", report.findings);
 }
+
+fn attacker_bound_to(address: &str) -> Vec<&'static str> {
+    rules_of(&format!(
+        "module m::t {{ #[test(attacker = {address})] fun t(attacker: &signer) {{ let b = vault::bal(); vault::take(attacker); assert!(vault::bal() < b, 0); }} }}"
+    ))
+}
+
+#[test]
+fn only_the_zero_and_framework_addresses_are_privileged_not_every_address_that_starts_like_them() {
+    let padded_framework = format!("@0x{}1", "0".repeat(63));
+    for privileged in [
+        "@0x1",
+        "@0x0",
+        "@0x01",
+        "@aptos_framework",
+        &padded_framework,
+    ] {
+        assert!(
+            attacker_bound_to(privileged).contains(&"RG01"),
+            "{privileged}"
+        );
+    }
+    for ordinary in ["@0x123", "@0x1337", "@0x0abc", "@0x10", "@0xCAFE"] {
+        let fired = attacker_bound_to(ordinary);
+        assert!(
+            !fired.contains(&"RG01") && !fired.contains(&"RG02"),
+            "{ordinary}: {fired:?}"
+        );
+    }
+}
+
+#[test]
+fn a_move_file_whose_delimiters_do_not_match_is_a_parse_error() {
+    let errors = |src: &str| {
+        let project = Project::from_sources(&[("tests/poc.move", src)]);
+        analyze(&project, None, &Options::default())
+            .parse_errors
+            .len()
+    };
+    let whole = r#"
+module a::t {
+  // a brace in a comment {
+  /* and here ( */
+  #[test]
+  fun test_ok(user: &signer) { let s = b"}"; assert!(balance(user) > 0, 0); }
+}
+"#;
+    assert_eq!(errors(whole), 0);
+    for broken in [
+        "fun helper(x: u64) { if (x > 1) { x;",
+        "fun helper(x: u64 { x }",
+        "fun helper(x: u64) { x } }",
+        "/* never closed",
+    ] {
+        let hides_a_test = whole.replace("#[test]", &format!("{broken}\n  #[test]"));
+        assert_eq!(errors(&hides_a_test), 1, "{broken}");
+    }
+}

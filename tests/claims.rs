@@ -898,3 +898,171 @@ contract Poc {
         v["claims"]
     );
 }
+
+fn table_for(name: &str, fixture: &str, claims: &str, extra: &[&str]) -> Value {
+    let dir = scratch(name);
+    let source = root().join("tests/fixtures").join(fixture);
+    let poc = source.file_name().unwrap().to_str().unwrap().to_string();
+    std::fs::copy(&source, dir.join(&poc)).unwrap();
+    std::fs::write(
+        dir.join("claims.yaml"),
+        format!("schema: realism-gate.claims/v1\n{claims}"),
+    )
+    .unwrap();
+    let mut args = vec![
+        "check",
+        &poc,
+        "--claims",
+        "claims.yaml",
+        "--no-config",
+        "--fail-on",
+        "never",
+        "--format",
+        "json",
+    ];
+    args.extend(extra);
+    let v = json(&run_in(&dir, &args));
+    let _ = std::fs::remove_dir_all(&dir);
+    v
+}
+
+const NO_ROLE_CLAIMED: &str = "attacker: any-user\npreconditions:\n  - no privileged role\n";
+
+#[test]
+fn a_rule_that_fired_on_a_solana_poc_contradicts_the_claim_as_it_does_on_solidity() {
+    for fixture in [
+        "bad/RG02_privileged_step.t.sol",
+        "bad/RG02_privileged_signer.rs",
+        "bad/RG02_privileged_signer.ts",
+    ] {
+        let v = table_for("role-by-language", fixture, NO_ROLE_CLAIMED, &[]);
+        for field in ["attacker", "preconditions"] {
+            assert_eq!(
+                row(&v, field)["status"],
+                "contradicted",
+                "{fixture} {field}: {}",
+                v["claims"]
+            );
+        }
+    }
+    for fixture in ["bad/RG11_live_rpc.rs", "bad/RG11_live_rpc.ts"] {
+        let v = table_for(
+            "live-chain-by-language",
+            fixture,
+            "preconditions:\n  - no oracle or price movement\n",
+            &[],
+        );
+        assert_eq!(row(&v, "preconditions")["status"], "not_shown", "{fixture}");
+    }
+}
+
+#[test]
+fn a_declared_step_someone_else_performs_is_not_shown_as_the_senders_own() {
+    let declaration = root().join("tests/fixtures/declaration/realism.yaml");
+    let outside = std::env::temp_dir().join(format!("rg-claims-decl-{}.yaml", std::process::id()));
+    std::fs::copy(declaration, &outside).unwrap();
+    let v = table_for(
+        "declared-keeper",
+        "declaration/KeeperSandwich.t.sol",
+        "preconditions:\n  - no keeper has to act\n",
+        &["--declaration", outside.to_str().unwrap()],
+    );
+    let _ = std::fs::remove_file(&outside);
+    let fired = |id: &str| {
+        v["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|f| f["rule"] == id)
+    };
+    assert!(fired("RG12") || fired("RG13"), "{}", v["findings"]);
+    assert_eq!(
+        row(&v, "preconditions")["status"],
+        "not_shown",
+        "{}",
+        v["claims"]
+    );
+}
+
+#[test]
+fn a_rule_that_did_not_run_shows_nothing() {
+    for extra in [
+        ["--skip", "RG01,RG02"],
+        ["--rules", "RG08"],
+        ["--severity", "RG02=off"],
+    ] {
+        let v = table_for(
+            "rule-not-run",
+            "good/LocalDeployment.t.sol",
+            NO_ROLE_CLAIMED,
+            &extra,
+        );
+        for field in ["attacker", "preconditions"] {
+            let r = row(&v, field);
+            assert_ne!(r["status"], "shown", "{extra:?} {field}: {r}");
+            assert!(
+                r["evidence"].as_str().unwrap().contains("did not run"),
+                "{extra:?} {field}: {r}"
+            );
+        }
+    }
+}
+
+#[test]
+fn limiting_the_findings_to_changed_files_does_not_clean_the_claim_table() {
+    let dir = scratch("claims-changed-since");
+    std::fs::copy(
+        root().join("tests/fixtures/bad/RG02_privileged_step.t.sol"),
+        dir.join("Poc.t.sol"),
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("claims.yaml"),
+        format!("schema: realism-gate.claims/v1\n{NO_ROLE_CLAIMED}"),
+    )
+    .unwrap();
+    for args in [
+        vec!["init", "-q"],
+        vec!["add", "."],
+        vec![
+            "-c",
+            "user.name=realism-gate",
+            "-c",
+            "user.email=rg@example.com",
+            "commit",
+            "-q",
+            "-m",
+            "poc",
+        ],
+    ] {
+        let o = Command::new("git")
+            .arg("-C")
+            .arg(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", stderr(&o));
+    }
+    let o = run_in(
+        &dir,
+        &[
+            "check",
+            "Poc.t.sol",
+            "--claims",
+            "claims.yaml",
+            "--no-config",
+            "--no-declaration",
+            "--changed-since",
+            "HEAD",
+            "--format",
+            "json",
+        ],
+    );
+    let v = json(&o);
+    assert!(v["findings"].as_array().unwrap().is_empty(), "{v}");
+    for field in ["attacker", "preconditions"] {
+        assert_eq!(row(&v, field)["status"], "contradicted", "{field}: {v}");
+    }
+    assert_eq!(o.status.code(), Some(1));
+    let _ = std::fs::remove_dir_all(&dir);
+}

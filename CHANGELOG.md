@@ -31,6 +31,33 @@ may change in any minor release.
   `INCOMPLETE` (exit 2), never clean. See [docs/trace.md](docs/trace.md).
   `check` is unchanged and still never runs a test.
 
+### Fixed
+
+Some of these make `check` report a finding, or exit 1 or 2, where it was silent
+before.
+
+- `verify-fix`: a patch that only breaks `setUp()` or the constructor gives an
+  error (exit 2), not `FIX HOLDS`. A PoC file that differs between the two trees
+  is refused. A patch is applied when the temp directory is inside a repository,
+  where git skipped it without an error.
+- RG02 sees a prank that `setUp()` leaves active for the test, and RG03 is not
+  silenced by a later `transferOwnership`.
+- A line that runs in `setUp()` and in the exploit keeps its worse severity.
+- A Move file whose delimiters do not match is a parse error. An address such as
+  `@0x123` is no longer taken for the framework account.
+- RG20 no longer calls public getters, structs, enums, user types and the PoC's
+  own functions missing, and it reads paths that git quotes.
+- Claims are judged on findings in every language and in the declaration, and on
+  the whole PoC under `--changed-since`. A rule that did not run gives
+  `NOT CHECKABLE`, not `SHOWN`.
+- `--changed-since` reports findings in a submodule or a nested checkout.
+- `--config` and `--declaration` are refused when they are inside the repository
+  that is checked, not only when the command starts in it.
+- Markdown says `FAIL` when a claim fails the run, names the files it could not
+  parse, and gives the real reason an `allow` comment was ignored.
+- `trace`: the report does not depend on directory order, a stopped version check
+  leaves no container, and the caller's proxy variables stay out of the container.
+
 ## [1.8.1] - 2026-12-24
 
 Patch release: a security fix for `verify-fix --allow-host`. No rule, severity,
